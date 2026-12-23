@@ -2980,14 +2980,14 @@ function viewBrain(){
   // Вкладка BRAINSTORM снизу открывает общий список папок и досок.
   // Доска проекта (brainView) открывается поверх экрана по адресу ?board=<id>,
   // сверху — «назад» в проект.
-  if(!brainView)return '<iframe class="brainframe" src="brainstorm-app/'+(TEST_MODE?'?test=1':'')+'" title="Brainstorm — папки, доски, холст" loading="lazy"></iframe>';
+  if(!brainView)return '<iframe class="brainframe" src="./brainstorm-app/index.html'+(TEST_MODE?'?test=1':'')+'" title="Brainstorm — папки, доски, холст"></iframe>';
   const bv=brainView||{};
   const boardId=bv.boardId||'inbox-board';
   const bp=bv.projectId?projectById(bv.projectId):null;
   const backLabel=bp?('‹ '+bp.name.toUpperCase()):'‹ НАЗАД';
   const title=bv.title||bp?.name||'BRAINSTORM';
   return '<div class="brainhead"><button class="sback" data-a="brain-back">'+esc(backLabel)+'</button><span class="mt" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">BRAINSTORM · '+esc(title)+'</span></div>'+
-    '<iframe class="brainframe head" src="brainstorm-app/?board='+encodeURIComponent(boardId)+(TEST_MODE?'&test=1':'')+'" title="Brainstorm — доска проекта" loading="lazy"></iframe>';
+    '<iframe class="brainframe head" src="./brainstorm-app/index.html?board='+encodeURIComponent(boardId)+(TEST_MODE?'&test=1':'')+'" title="Brainstorm — доска проекта"></iframe>';
 }
 function openBrainBoard(boardId,title,projectId){
   if(!boardId){toast('Доска Brainstorm не найдена');return}
