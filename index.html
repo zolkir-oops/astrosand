@@ -3406,10 +3406,56 @@ function hlText(text,themes){
   });
   return out;
 }
+const BUILTIN_THOUGHTS={
+  charges:{name:'Заряжает',hint:'что зарядило, дало энергию или порадовало'},
+  creative:{name:'Творчество',hint:'идеи, творческие попытки, замыслы'},
+  gratitude:{name:'Благодарности',hint:'благодарность себе или за тёплый момент дня'}
+};
+function builtinThoughtCfg(k){
+  const def=BUILTIN_THOUGHTS[k]||{name:k,hint:''};
+  const ov=(S.builtinThoughts&&S.builtinThoughts[k])||{};
+  return {name:ov.name||def.name,hint:(ov.hint!==undefined?ov.hint:def.hint),hidden:!!ov.hidden};
+}
+function builtinThoughtModal(k){
+  const cfg=builtinThoughtCfg(k);
+  const {sheet,close}=openModal('<h3>ГРАФА ДЛЯ ИИ</h3>'+
+    '<label>Название графы</label>'+
+    '<input type="text" id="btText" maxlength="40" value="'+esc(cfg.name)+'">'+
+    '<label>Инструкция для ИИ · что сюда складывать</label>'+
+    '<input type="text" id="btHint" maxlength="180" value="'+esc(cfg.hint||'')+'">'+
+    '<div class="row2"><button id="btNo">Отмена</button><button class="pri" id="btOk">Сохранить</button></div>');
+  sheet.querySelector('#btNo').onclick=close;
+  sheet.querySelector('#btOk').onclick=()=>{
+    const name=sheet.querySelector('#btText').value.trim();
+    if(!name){toast('Напиши название');return}
+    const hint=sheet.querySelector('#btHint').value.trim();
+    if(!S.builtinThoughts||typeof S.builtinThoughts!=='object')S.builtinThoughts={};
+    S.builtinThoughts[k]=Object.assign({},S.builtinThoughts[k],{name,hint,hidden:false});
+    save();close();refresh();toast('Графа обновлена для ИИ');
+  };
+  setTimeout(()=>{const i=sheet.querySelector('#btText');if(i)i.focus()},60);
+}
+function builtinThoughtDelete(k){
+  const cfg=builtinThoughtCfg(k);
+  confirmSheet('УДАЛИТЬ ГРАФУ','Графа «'+cfg.name+'» будет скрыта и перестанет заполняться ИИ.','Удалить',()=>{
+    if(!S.builtinThoughts||typeof S.builtinThoughts!=='object')S.builtinThoughts={};
+    S.builtinThoughts[k]=Object.assign({},S.builtinThoughts[k],{hidden:true});
+    if(thinkTab===k)thinkTab='track';
+    save();refresh();toast('Графа удалена');
+  });
+}
+function builtinThoughtRestore(k){
+  if(!S.builtinThoughts||typeof S.builtinThoughts!=='object')S.builtinThoughts={};
+  S.builtinThoughts[k]=Object.assign({},S.builtinThoughts[k],{hidden:false});
+  thinkTab=k;save();refresh();toast('Графа возвращена');
+}
 function archCharges(){
+  const cfg=builtinThoughtCfg('charges');
   const list=S.charges.slice().sort((a,b)=>a.date<b.date?1:-1);
   const themes=themesOf(list);
-  let h='<div class="fr"><div class="top"><span>ЧТО ЗАРЯЖАЕТ</span><span class="mt">моменты силы</span></div><button class="gadd" data-a="charge-add">+ ЗАПИСАТЬ, ЧТО ЗАРЯЖАЕТ</button></div>';
+  let h='<div class="fr"><div class="top"><span>'+esc(cfg.name).toUpperCase()+'</span><span class="mt">'+list.length+'</span></div>'+
+    (cfg.hint?'<div class="note" style="padding:10px 12px 0">Для ИИ: '+esc(cfg.hint)+'</div>':'')+
+    '<button class="gadd" data-a="charge-add">+ ЗАПИСАТЬ</button></div>';
   if(themes.length){
     h+='<div class="fr"><div class="top"><span>ПОВТОРЯЮЩИЕСЯ ТЕМЫ</span><span class="mt">подсвечены в тексте</span></div><div class="chips">'+
       themes.map(([w,c])=>'<span class="chip static">'+esc(w)+' · '+c+'</span>').join('')+'</div></div>';
@@ -3422,11 +3468,14 @@ function archCharges(){
     h+='<div class="rec"><div class="rd">'+fmtShort(r.date)+'</div><div class="rt">'+hlText(r.text,themes)+'</div></div>';
   });
   if(!list.length)h+='<div class="empty">Записей пока нет</div>';
-  return h+'</div>';
+  return h+'</div><div class="row2" style="margin-top:8px"><button data-a="builtin-thought-edit" data-v="charges">Настроить для ИИ</button><button data-a="builtin-thought-del" data-v="charges">Удалить графу</button></div>';
 }
 function archCreative(){
+  const cfg=builtinThoughtCfg('creative');
   const list=S.creative.slice().sort((a,b)=>a.date<b.date?1:-1);
-  let h='<div class="fr"><div class="top"><span>ИДЕИ И ПОПЫТКИ</span><span class="mt">творчество</span></div><button class="gadd" data-a="creative-add">+ ЗАПИСАТЬ ИДЕЮ / ПОПЫТКУ</button></div>';
+  let h='<div class="fr"><div class="top"><span>'+esc(cfg.name).toUpperCase()+'</span><span class="mt">'+list.length+'</span></div>'+
+    (cfg.hint?'<div class="note" style="padding:10px 12px 0">Для ИИ: '+esc(cfg.hint)+'</div>':'')+
+    '<button class="gadd" data-a="creative-add">+ ЗАПИСАТЬ</button></div>';
   h+='<div class="fr">';
   let last=null;
   list.forEach(r=>{
@@ -3435,7 +3484,7 @@ function archCreative(){
     h+='<div class="rec"><div class="rd">'+fmtShort(r.date)+'</div><div class="rt">'+esc(r.text)+'</div>'+(r.value?'<div class="rv">ценное: '+esc(r.value)+'</div>':'')+'</div>';
   });
   if(!list.length)h+='<div class="empty">Идей пока нет</div>';
-  return h+'</div>';
+  return h+'</div><div class="row2" style="margin-top:8px"><button data-a="builtin-thought-edit" data-v="creative">Настроить для ИИ</button><button data-a="builtin-thought-del" data-v="creative">Удалить графу</button></div>';
 }
 function archSheets(){
   const shs=S.sheets.filter(s=>s.archivedAt).sort((a,b)=>a.archivedAt<b.archivedAt?1:-1);
@@ -3473,10 +3522,11 @@ function archTasks(){
   return h+'</div>';
 }
 function archGratitude(){
+  const cfg=builtinThoughtCfg('gratitude');
   const list=S.gratitude.slice().sort((a,b)=>a.date<b.date?1:-1);
-  let h='<div class="fr"><div class="top"><span>БЛАГОДАРНОСТИ СЕБЕ</span><span class="mt">вечерний вопрос</span></div>'+
-    '<div class="note" style="padding:0 12px 12px">За что ты благодарен себе сегодня. С ботом записи будут приходить из голосовых, пока — вручную.</div>'+
-    '<button class="gadd" data-a="gratitude-add">+ ЗАПИСАТЬ БЛАГОДАРНОСТЬ</button></div>';
+  let h='<div class="fr"><div class="top"><span>'+esc(cfg.name).toUpperCase()+'</span><span class="mt">'+list.length+'</span></div>'+
+    (cfg.hint?'<div class="note" style="padding:10px 12px 0">Для ИИ: '+esc(cfg.hint)+'</div>':'')+
+    '<button class="gadd" data-a="gratitude-add">+ ЗАПИСАТЬ</button></div>';
   h+='<div class="fr">';
   let last=null;
   list.forEach(g=>{
@@ -3485,7 +3535,7 @@ function archGratitude(){
     h+='<div class="rec"><div class="rd">'+fmtShort(g.date)+'</div><div class="rt">'+esc(g.text)+'</div></div>';
   });
   if(!list.length)h+='<div class="empty">Записей пока нет</div>';
-  return h+'</div>';
+  return h+'</div><div class="row2" style="margin-top:8px"><button data-a="builtin-thought-edit" data-v="gratitude">Настроить для ИИ</button><button data-a="builtin-thought-del" data-v="gratitude">Удалить графу</button></div>';
 }
 function archSummaries(){
   ensureSummaries();
@@ -3552,12 +3602,21 @@ function thoughtsTrack(){
       (th.hint?'<div class="gsub" style="margin-top:4px">'+esc(th.hint)+'</div>':'')+'</div>';
   });
   if(!list.length)h+='<div class="empty">Граф пока нет</div>';
-  return h+'</div>';
+  h+='</div>';
+  const hiddenBuiltins=['charges','creative','gratitude'].filter(k=>builtinThoughtCfg(k).hidden);
+  if(hiddenBuiltins.length){
+    h+='<div class="fr"><div class="top"><span>СКРЫТЫЕ БАЗОВЫЕ ГРАФЫ</span><span class="mt">'+hiddenBuiltins.length+'</span></div><div class="chips" style="padding:10px 12px">'+
+      hiddenBuiltins.map(k=>'<button class="chip" data-a="builtin-thought-restore" data-v="'+k+'">+ Вернуть «'+esc(builtinThoughtCfg(k).name)+'»</button>').join('')+
+      '</div></div>';
+  }
+  return h;
 }
 function viewThoughts(){
   const custom=(S.thoughts||[]).map(th=>['th:'+th.id,th.text.toUpperCase()]);
-  const tabs=[['track','ОТСЛЕЖИВАЮ'],['charges','ЗАРЯЖАЕТ'],['creative','ТВОРЧЕСТВО'],['gratitude','БЛАГОДАРНОСТИ']].concat(custom);
+  const builtins=['charges','creative','gratitude'].filter(k=>!builtinThoughtCfg(k).hidden).map(k=>[k,builtinThoughtCfg(k).name.toUpperCase()]);
+  const tabs=[['track','ОТСЛЕЖИВАЮ']].concat(builtins,custom);
   if(thinkTab.indexOf('th:')===0&&!thoughtById(thinkTab.slice(3)))thinkTab='track';
+  if(['charges','creative','gratitude'].includes(thinkTab)&&builtinThoughtCfg(thinkTab).hidden)thinkTab='track';
   let h='<div class="fr"><div class="pghd"><span class="pt">МЫСЛИ</span><span class="pd">идеи и графы</span></div></div>';
   h+='<div class="subnav">'+tabs.map(([k,l])=>'<button data-a="think-tab" data-v="'+esc(k)+'" class="'+(thinkTab===k?'on':'')+'">'+esc(l)+'</button>').join('')+'</div>';
   if(thinkTab==='charges')h+=archCharges();
@@ -5260,6 +5319,9 @@ document.addEventListener('click',ev=>{
     case 'thought-entry-add': thoughtEntryModal(el.dataset.id); break;
     case 'thought-edit': thoughtModal(el.dataset.id); break;
     case 'thought-del': thoughtDelete(el.dataset.id); break;
+    case 'builtin-thought-edit': builtinThoughtModal(el.dataset.v); break;
+    case 'builtin-thought-del': builtinThoughtDelete(el.dataset.v); break;
+    case 'builtin-thought-restore': builtinThoughtRestore(el.dataset.v); break;
     case 'brain-filter': brainFilter=el.dataset.v;refresh(); break;
     case 'sticker-add': addSticker(); break;
     case 'folder-new': folderModal(); break;

@@ -344,6 +344,9 @@ async function captureText(text, source = 'api', storeFile = STATE_FILE) {
   const sphereName = (id) => spheres.find((s) => s.id === id)?.name || '—';
   const fieldName = (id) => fields.find((f) => f.id === id)?.name || id;
 
+  const bt = tr.builtinThoughts && typeof tr.builtinThoughts === 'object' ? tr.builtinThoughts : {};
+  const btDesc = (k, def) => (bt[k]?.hidden ? 'ОТКЛЮЧЕНО (всегда оставляй массив пустым)' : (bt[k]?.hint || def));
+
   const system = `Ты бережный, точный ассистент приложения ASTROSAND.
 Пользователь присылает короткую мысль, отчёт о дне или голосовую расшифровку на русском.
 Разложи её строго в JSON без лишнего текста:
@@ -351,9 +354,9 @@ async function captureText(text, source = 'api', storeFile = STATE_FILE) {
   "tasks": [{"text": "кратко до 100 симв", "sphereIds": ["id"], "fieldId": "today|later|someday"}],
   "doneTaskIds": ["id активной задачи, о выполнении которой сообщил пользователь"],
   "doneHabitIds": ["id привычки, которую пользователь выполнил сегодня"],
-  "charges": ["что зарядило / порадовало"],
-  "gratitude": ["благодарность себе или за момент"],
-  "creative": [{"text": "идея или попытка", "value": "что ценного или пусто"}],
+  "charges": ["${btDesc('charges', 'что зарядило / порадовало')}"],
+  "gratitude": ["${btDesc('gratitude', 'благодарность себе или за момент')}"],
+  "creative": [{"text": "${btDesc('creative', 'идея или попытка')}", "value": "что ценного или пусто"}],
   "trackedHits": [{"thoughtId": "id графы", "text": "короткая суть мысли для этой графы"}],
   "observations": ["личное наблюдение о себе, если ни одна графа из tracked не подошла"],
   "mood": null | 0 | 1 | 2 | 3,
