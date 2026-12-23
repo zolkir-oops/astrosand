@@ -804,7 +804,7 @@ async function handleTelegramUpdate(update) {
     saveStore(st0, STATE_FILE);
     loadStore(DEMO_STATE_FILE);
     await tgCall('deleteMessage', { chat_id: chatId, message_id: msg.message_id }).catch(() => {});
-    const demoUrl = WEBAPP_URL ? (WEBAPP_URL + (WEBAPP_URL.includes('?') ? '&' : '?') + 'demo=1') : '';
+    const demoUrl = WEBAPP_URL ? `${WEBAPP_URL}/?demo=1` : '';
     if (demoUrl) {
       await tgCall('setChatMenuButton', {
         chat_id: chatId,
@@ -859,8 +859,14 @@ async function handleTelegramUpdate(update) {
 
   if (text === '/start' || text === '/help') {
     const appUrl = WEBAPP_URL
-      ? (role === 'demo' ? (WEBAPP_URL + (WEBAPP_URL.includes('?') ? '&' : '?') + 'demo=1') : WEBAPP_URL)
+      ? (role === 'demo' ? `${WEBAPP_URL}/?demo=1` : `${WEBAPP_URL}/`)
       : '';
+    if (appUrl) {
+      await tgCall('setChatMenuButton', {
+        chat_id: chatId,
+        menu_button: { type: 'web_app', text: 'ASTROSAND', web_app: { url: appUrl } },
+      }).catch(() => {});
+    }
     const replyMarkup = appUrl
       ? { inline_keyboard: [[{ text: role === 'demo' ? 'Открыть ASTROSAND (демо)' : 'Открыть ASTROSAND', web_app: { url: appUrl } }]] }
       : undefined;
