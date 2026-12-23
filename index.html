@@ -507,9 +507,12 @@ nav button.on::after{background:#fff;box-shadow:0 0 8px rgba(255,255,255,.9)}
 /* ---------- доска brainstorm ---------- */
 /* Brainstorm 2.0: отдельное приложение в папке brainstorm-app/ (рядом с index.html),
    открывается внутри вкладки на весь экран, нижняя навигация трекера остаётся сверху. */
-.brainframe{position:fixed;left:0;right:0;margin:0 auto;top:0;bottom:calc(72px + var(--sb));width:min(100vw,430px);height:calc(100% - 72px - var(--sb));border:0;background:#000;z-index:5;display:block}
-.brainframe.head{top:calc(46px + var(--st));height:calc(100% - 72px - var(--sb) - 46px - var(--st))}
-.brainhead{position:fixed;left:0;right:0;margin:0 auto;top:0;width:min(100vw,430px);height:calc(46px + var(--st));padding:calc(6px + var(--st)) 12px 6px;display:flex;justify-content:space-between;align-items:center;gap:10px;background:#000;border-bottom:1px solid var(--ln);z-index:6;font-size:10.5px}
+body.in-brain{overflow:hidden;height:100vh;height:100dvh}
+body.in-brain #app{padding:0;height:100vh;height:100dvh;overflow:hidden}
+body.in-brain #screen{height:100%;display:flex;flex-direction:column}
+.brainframe{width:100%;flex:1 1 auto;min-height:0;height:calc(100dvh - 76px - var(--sb));border:0;background:#000;display:block;padding-bottom:calc(74px + var(--sb));box-sizing:border-box}
+.brainframe.head{height:calc(100dvh - 122px - var(--sb) - var(--st))}
+.brainhead{flex:none;width:100%;height:calc(46px + var(--st));padding:calc(6px + var(--st)) 12px 6px;display:flex;justify-content:space-between;align-items:center;gap:10px;background:#000;border-bottom:1px solid var(--ln);font-size:10.5px}
 .top .mini{border:1px solid var(--ln);border-radius:999px;padding:4px 9px;font-size:8px;color:var(--mt);background:transparent;letter-spacing:.04em}
 .boardwrap{border-top:1px solid var(--ln);overflow:hidden;background:#000}
 .board{position:relative;aspect-ratio:360/560;background-image:radial-gradient(#1b2124 1px,transparent 1px);background-size:14px 14px;overflow:hidden;touch-action:pan-y}
@@ -697,7 +700,17 @@ let archSphere='all', thinkTab='track';
 let spherePeriod='month', moodPage=0, summaryOffset=0, summaryFormatIdx=null, tasksView='sheet', doneSphere='all', brainFilter='all';
 let doneOpen=false, complexMode=false;
 let sphereOpen=null, projOpen=null, dirOpen=null, brainView=null;
-try{complexMode=localStorage.getItem('life-tracker-complex')==='1'}catch(e){}
+const PREFS_KEY=KEY+':prefs';
+function saveViewPrefs(){try{localStorage.setItem(PREFS_KEY,JSON.stringify({spherePeriod,habitPage,moodPage}))}catch(e){}}
+try{
+  complexMode=localStorage.getItem('life-tracker-complex')==='1';
+  const _vp=JSON.parse(localStorage.getItem(PREFS_KEY)||'null');
+  if(_vp&&typeof _vp==='object'){
+    if(['day','month','q'].includes(_vp.spherePeriod))spherePeriod=_vp.spherePeriod;
+    if([0,1,2].includes(_vp.habitPage))habitPage=_vp.habitPage;
+    if([0,1].includes(_vp.moodPage))moodPage=_vp.moodPage;
+  }
+}catch(e){}
 let OB=null;
 const PERIODS=[['day','ДЕНЬ'],['month','МЕСЯЦ'],['q','3 МЕСЯЦА']];
 const PERIOD_SHORT={day:'ДЕНЬ',month:'МЕСЯЦ',q:'3 МЕС'};
@@ -2980,14 +2993,14 @@ function viewBrain(){
   // Вкладка BRAINSTORM снизу открывает общий список папок и досок.
   // Доска проекта (brainView) открывается поверх экрана по адресу ?board=<id>,
   // сверху — «назад» в проект.
-  if(!brainView)return '<iframe class="brainframe" src="./brainstorm-app/index.html'+(TEST_MODE?'?test=1':'')+'" title="Brainstorm — папки, доски, холст"></iframe>';
+  if(!brainView)return '<iframe class="brainframe" src="./brainstorm-app/index.html?v=3'+(TEST_MODE?'&test=1':'')+'" title="Brainstorm — папки, доски, холст"></iframe>';
   const bv=brainView||{};
   const boardId=bv.boardId||'inbox-board';
   const bp=bv.projectId?projectById(bv.projectId):null;
   const backLabel=bp?('‹ '+bp.name.toUpperCase()):'‹ НАЗАД';
   const title=bv.title||bp?.name||'BRAINSTORM';
   return '<div class="brainhead"><button class="sback" data-a="brain-back">'+esc(backLabel)+'</button><span class="mt" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">BRAINSTORM · '+esc(title)+'</span></div>'+
-    '<iframe class="brainframe head" src="./brainstorm-app/index.html?board='+encodeURIComponent(boardId)+(TEST_MODE?'&test=1':'')+'" title="Brainstorm — доска проекта"></iframe>';
+    '<iframe class="brainframe head" src="./brainstorm-app/index.html?v=3&board='+encodeURIComponent(boardId)+(TEST_MODE?'&test=1':'')+'" title="Brainstorm — доска проекта"></iframe>';
 }
 function openBrainBoard(boardId,title,projectId){
   if(!boardId){toast('Доска Brainstorm не найдена');return}
@@ -4802,18 +4815,18 @@ function bindSwipeEl(el,onLeft,onRight){
 function cyclePeriod(dir){
   const idx=PERIODS.findIndex(p=>p[0]===spherePeriod);
   const ni=clamp(idx+dir,0,2);
-  if(ni!==idx){spherePeriod=PERIODS[ni][0];refresh()}
+  if(ni!==idx){spherePeriod=PERIODS[ni][0];saveViewPrefs();refresh()}
 }
 function cycleMood(dir){
   const ni=clamp(moodPage+dir,0,1);
-  if(ni!==moodPage){moodPage=ni;refresh()}
+  if(ni!==moodPage){moodPage=ni;saveViewPrefs();refresh()}
 }
 function cycleSummary(dir){
   const ni=clamp(summaryOffset+dir,summaryMinOffset(),0);
   if(ni!==summaryOffset){summaryOffset=ni;refresh()}
 }
 function bindSwipe(){
-  bindSwipeEl($('#habWrap'),()=>{if(habitPage<2){habitPage++;refresh()}},()=>{if(habitPage>0){habitPage--;refresh()}});
+  bindSwipeEl($('#habWrap'),()=>{if(habitPage<2){habitPage++;saveViewPrefs();refresh()}},()=>{if(habitPage>0){habitPage--;saveViewPrefs();refresh()}});
   bindSwipeEl($('#discCard'),()=>cyclePeriod(1),()=>cyclePeriod(-1));
   bindSwipeEl($('#moodCard'),()=>cycleMood(1),()=>cycleMood(-1));
   const sc=$('#screen');
@@ -5099,6 +5112,7 @@ function refresh(){
   else if(tab==='thoughts')bodyHTML=viewThoughts();
   else bodyHTML=viewSpheres();
   const showTop=!brainView&&tab!=='brain';
+  document.body.classList.toggle('in-brain',!showTop);
   $('#screen').innerHTML=(showTop?renderTopbar():'')+bodyHTML;
   if(tab==='spheres')mountCanvas('discSlot',cvDisc);
   if(tab==='habits'){
@@ -5174,13 +5188,13 @@ document.addEventListener('click',ev=>{
     case 'more': openItemMenu(el.dataset.kind,el.dataset.id); break;
     case 'sphere-add': sphereModal(); break;
     case 'packed': sphereHistoryModal(el.dataset.id); break;
-    case 'sphere-period': spherePeriod=el.dataset.v;refresh(); break;
+    case 'sphere-period': spherePeriod=el.dataset.v;saveViewPrefs();refresh(); break;
     case 'mood': setMood(Number(el.dataset.v)); break;
     case 'mood-open':
       if(performance.now()<suppressClickUntil)break;
       openMoodSheet();
       break;
-    case 'mood-page': moodPage=Number(el.dataset.v);refresh(); break;
+    case 'mood-page': moodPage=Number(el.dataset.v);saveViewPrefs();refresh(); break;
     case 'sum-month': summaryOffset=clamp(Number(el.dataset.v)||0,summaryMinOffset(),0);summaryFormatIdx=null;refresh(); break;
     case 'sum-reroll': {
       const now=new Date(),dd=new Date(now.getFullYear(),now.getMonth()+summaryOffset,1);
@@ -5238,7 +5252,7 @@ document.addEventListener('click',ev=>{
     case 'habit-card': openHabitSheet(el.dataset.id); break;
     case 'hcell': toggleHabit(el.dataset.id,el.dataset.k); break;
     case 'habit-add': habitModal(); break;
-    case 'hpage': habitPage=Number(el.dataset.v);refresh(); break;
+    case 'hpage': habitPage=Number(el.dataset.v);saveViewPrefs();refresh(); break;
     case 'gratitude-add': gratitudeModal(); break;
     case 'charge-add': chargeModal(); break;
     case 'creative-add': creativeModal(); break;
