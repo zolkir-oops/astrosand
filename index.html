@@ -580,6 +580,12 @@ input[type=text],input[type=number],input[type=date],input[type=time],textarea,s
 .pbar{height:8px;border:1px solid var(--ln);border-radius:999px;overflow:hidden;position:relative;background:#0b0e0f;margin-top:8px}
 .pbar i{position:absolute;left:0;top:0;bottom:0;background:var(--tx);transition:width .4s cubic-bezier(.2,.85,.25,1)}
 .spark{position:fixed;left:0;top:0;width:3px;height:3px;background:#fff;pointer-events:none;z-index:80;box-shadow:0 0 6px rgba(255,255,255,.85);will-change:transform,opacity;animation:astSpark var(--dur,480ms) cubic-bezier(.15,.85,.3,1) forwards}
+@keyframes sphFloat{0%{opacity:0;transform:translate(-50%,4px) scale(.88)}18%{opacity:1;transform:translate(-50%,-10px) scale(1)}80%{opacity:1;transform:translate(-50%,-38px) scale(1)}100%{opacity:0;transform:translate(-50%,-54px) scale(.96)}}
+.sph-pop{position:fixed;z-index:85;pointer-events:none;display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;background:rgba(10,13,15,.94);border:1px solid rgba(255,255,255,.65);color:#fff;font-family:"Chakra Petch",sans-serif;font-size:10px;font-weight:600;letter-spacing:.1em;white-space:nowrap;box-shadow:0 8px 24px rgba(0,0,0,.7),0 0 16px rgba(255,255,255,.25);animation:sphFloat .95s cubic-bezier(.18,.82,.25,1) forwards}
+.sph-pop b{color:#fff;margin-left:2px}
+@keyframes wheelHit{0%{transform:scale(.6);opacity:.95}100%{transform:scale(1.9);opacity:0}}
+nav button.wheel-hit{color:#fff!important}
+nav button.wheel-hit::after{content:"";position:absolute;left:50%;top:50%;width:28px;height:28px;margin:-14px 0 0 -14px;border-radius:50%;border:1.5px solid rgba(255,255,255,.9);box-shadow:0 0 12px rgba(255,255,255,.65);pointer-events:none;animation:wheelHit .72s cubic-bezier(.15,.8,.25,1) forwards}
 @keyframes astSpark{0%{transform:translate(var(--x0),var(--y0)) scale(1.1);opacity:1}100%{transform:translate(var(--x1),var(--y1)) scale(.2);opacity:0}}
 .tcard.completing{transition:opacity .26s ease,transform .26s cubic-bezier(.2,.85,.25,1),background .2s ease;opacity:0;transform:translateX(14px) scale(.98);background:rgba(255,255,255,.04);pointer-events:none}
 .tcard.completing .ttext{text-decoration:line-through;color:#8e9699}
@@ -1413,6 +1419,39 @@ function burstAt(el,big){
     setTimeout(()=>{if(sp.parentNode)sp.parentNode.removeChild(sp)},750);
   }
 }
+function sphereReact(ids,triggerEl){
+  const list=(Array.isArray(ids)?ids:[ids]).filter(Boolean);
+  if(!list.length)return;
+  if(!reduce){
+    const r=triggerEl&&triggerEl.getBoundingClientRect?triggerEl.getBoundingClientRect():null;
+    const cx=clamp(r?(r.left+r.width/2):(window.innerWidth/2),92,window.innerWidth-92);
+    const cy=clamp(r?(r.top-4):(window.innerHeight*0.35),56,window.innerHeight-110);
+    const el=document.createElement('div');
+    el.className='sph-pop';
+    el.style.left=cx.toFixed(1)+'px';
+    el.style.top=cy.toFixed(1)+'px';
+    el.innerHTML=list.slice(0,2).map(sid=>shapeSVG(shapeOfSphere(sid),10)+'<span>'+esc(sphereName(sid))+'</span>').join('<span style="opacity:.45">·</span>')+'<b>+1</b>';
+    document.body.appendChild(el);
+    setTimeout(()=>{if(el.parentNode)el.remove()},1000);
+    const wbtn=document.querySelector('#nav button[data-v="spheres"]');
+    if(wbtn){
+      wbtn.classList.remove('wheel-hit');
+      void wbtn.offsetWidth;
+      wbtn.classList.add('wheel-hit');
+      setTimeout(()=>wbtn.classList.remove('wheel-hit'),760);
+    }
+  }
+}
+function sphereReactSummary(ids){
+  const list=(Array.isArray(ids)?ids:[ids]).filter(Boolean);
+  if(!list.length)return '';
+  const first=list[0];
+  const cnt=spherePeriodCount(first,spherePeriod);
+  const per=PERIOD_ROW[spherePeriod]||'за мес';
+  return list.length===1
+    ? (sphereName(first)+' ('+cnt+' '+per+')')
+    : (list.map(sphereName).join(' · '));
+}
 function toggleTask(id,triggerEl){
   const t=taskById(id);if(!t)return;
   if(!t.done){
@@ -1420,9 +1459,11 @@ function toggleTask(id,triggerEl){
       t.done=true;t.doneDate=todayK();
       addTaskEvents(t,'task',todayK());
       if(t.habitId){const h=habitById(t.habitId);if(h&&h.log[todayK()]!==1)h.log[todayK()]=1}
-      taskSphereIds(t).forEach(sid=>ripples.push({t:performance.now(),id:sid}));
+      const sids=taskSphereIds(t);
+      sids.forEach(sid=>ripples.push({t:performance.now(),id:sid}));
       save();refresh();
-      toast('+1 · '+taskSpheresLabel(t),{label:'ОТМЕНИТЬ',fn:()=>undoTask(id)});
+      sphereReact(sids,triggerEl);
+      toast('+1 · '+(sphereReactSummary(sids)||taskSpheresLabel(t)),{label:'ОТМЕНИТЬ',fn:()=>undoTask(id)});
     };
     const card=triggerEl&&triggerEl.closest?triggerEl.closest('.tcard'):null;
     if(card&&!reduce&&!card.classList.contains('completing')){
@@ -1470,12 +1511,15 @@ function toggleHabit(id,date,triggerEl){
     if(linked){
       linked.done=true;linked.doneDate=date;
       addTaskEvents(linked,'task',date);
-      taskSphereIds(linked).forEach(sid=>ripples.push({t:performance.now(),id:sid}));
-      toast('+1 · '+taskSpheresLabel(linked)+' · задача закрыта');
+      const sids=taskSphereIds(linked);
+      sids.forEach(sid=>ripples.push({t:performance.now(),id:sid}));
+      sphereReact(sids,triggerEl);
+      toast('+1 · '+(sphereReactSummary(sids)||taskSpheresLabel(linked))+' · задача закрыта');
     }else{
       addEvent(h.sphereId,'habit','h:'+h.id+':'+date,date);
       ripples.push({t:performance.now(),id:h.sphereId});
-      toast('+1 · '+sphereName(h.sphereId));
+      sphereReact([h.sphereId],triggerEl);
+      toast('+1 · '+(sphereReactSummary([h.sphereId])||sphereName(h.sphereId)));
     }
   }else if(cur===1){
     h.log[date]=0.5;
