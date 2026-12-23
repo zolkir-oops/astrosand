@@ -895,6 +895,14 @@ async function handleTelegramUpdate(update) {
   }
 
   if (text === '/summary') {
+    if (role === 'demo') {
+      await tgCall('sendMessage', {
+        chat_id: chatId,
+        text: '🧪 [ДЕМО] *Итог месяца · пример*\n\nЗа месяц закрыто 18 дел и 9 тренировок. Больше всего энергии приносили утренние прогулки и музыка.\n\n_В гостевом режиме ИИ отключён — в личной версии итог собирается нейросетью по твоим реальным записям._',
+        parse_mode: 'Markdown',
+      });
+      return;
+    }
     await tgCall('sendChatAction', { chat_id: chatId, action: 'typing' });
     try {
       const { ai } = await generateSummary(undefined, undefined, targetFile);
@@ -911,6 +919,29 @@ async function handleTelegramUpdate(update) {
     } catch (e) {
       await tgCall('sendMessage', { chat_id: chatId, text: `Не вышло собрать итог: ${e.message}` });
     }
+    return;
+  }
+
+  if (role === 'demo') {
+    const store = loadStore(DEMO_STATE_FILE);
+    const d = todayK();
+    const id = uid();
+    const clean = text.slice(0, 120);
+    store.tracker.tasks.push({
+      id,
+      text: clean,
+      fieldId: 'today',
+      sheetId: store.tracker.curSheet || 'sh-main',
+      sphereIds: ['sp-home'],
+      done: false,
+      date: d,
+      createdAt: d,
+    });
+    saveStore(store, DEMO_STATE_FILE);
+    await tgCall('sendMessage', {
+      chat_id: chatId,
+      text: `🧪 [ДЕМО] Записал в «Сегодня»: «${clean}»\n\n(В гостевом режиме ИИ отключён — в полной версии ИИ сам раскладывает сообщение по сферам, привычкам, графам мыслей и самочувствию.)`,
+    });
     return;
   }
 
