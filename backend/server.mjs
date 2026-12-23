@@ -820,23 +820,114 @@ async function tgDownloadFile(filePath) {
   return Buffer.from(await res.arrayBuffer());
 }
 
-async function sendEveningCheckin(chatId) {
-  await tgCall('sendMessage', {
-    chat_id: chatId,
-    text: 'Как прошёл твой день? Отметь самочувствие — а потом можешь просто написать пару слов о том, что сегодня сделал и что чувствовал.',
-    reply_markup: {
-      inline_keyboard: [
-        [
-          { text: '1 · Ужас', callback_data: 'mood:0' },
-          { text: '2 · Чуть плохо', callback_data: 'mood:1' },
-        ],
-        [
-          { text: '3 · Чуть хорошо', callback_data: 'mood:2' },
-          { text: '4 · Очень хорошо', callback_data: 'mood:3' },
-        ],
-      ],
-    },
+async function buildEveningCheckin(storeFile = STATE_FILE, role = 'owner', useAi = true, existingLead = null) {
+  const store = loadStore(storeFile);
+  const tr = store.tracker;
+  const d = todayK();
+  const demoPrefix = role === 'demo' ? '🧪 [ДЕМО] ' : '';
+
+  const activeHabits = (tr.habits || []).filter((h) => !h.archived);
+  const doneHabits = activeHabits.filter((h) => Number(h.log?.[d] || 0) >= 1);
+  const halfHabits = activeHabits.filter((h) => Number(h.log?.[d] || 0) === 0.5);
+  const undoneHabits = activeHabits.filter((h) => !h.log?.[d]);
+
+  const doneTodayTasks = (tr.tasks || []).filter((t) => t.done && t.doneDate === d && !t.archivedAt);
+  const undoneTodayTasks = (tr.tasks || []).filter((t) => !t.done && !t.archivedAt && (t.fieldId === 'today' || t.date === d));
+  const moodNow = tr.moods && [0, 1, 2, 3].includes(tr.moods[d]) ? tr.moods[d] : null;
+
+  let aiLead = existingLead;
+  if (aiLead === null && useAi && role === 'owner' && NANOGPT_API_KEY) {
+    try {
+      const todayNotes = [
+        ...(tr.charges || []).filter((x) => x.date === d).map((x) => `заряжает: ${x.text}`),
+        ...(tr.gratitude || []).filter((x) => x.date === d).map((x) => `благодарность: ${x.text}`),
+        ...(tr.creative || []).filter((x) => x.date === d).map((x) => `творчество: ${x.text}`),
+        ...(tr.thoughts || []).flatMap((th) =>
+          (th.entries || []).filter((e) => e.date === d).map((e) => `${th.text}: ${e.text}`),
+        ),
+      ].slice(0, 12);
+      const sys = `Ты бережный, лаконичный ассистент ASTROSAND. Сейчас вечерний чек-ин дня.
+Посмотри на отмеченные и неотмеченные привычки/дела за сегодня и на дневные заметки пользователя.
+Напиши 1–2 коротких спокойных предложения по-русски без пафоса:
+- Если в дневных заметках упоминается что-то похожее на неотмеченную привычку или дело (или что-то отмечено сомнительно/наполовину) — мягко уточни, не забыл ли пользователь это отметить.
+- Если противоречий нет — кратко и тепло предложи отметить оставшееся кнопками ниже.
+Только обычный текст (без markdown и списков), до 180 символов.`;
+      const usr = JSON.stringify({
+        doneHabits: doneHabits.map((h) => h.name),
+        halfHabits: halfHabits.map((h) => h.name),
+        undoneHabits: undoneHabits.map((h) => h.name),
+        doneTasks: doneTodayTasks.map((t) => t.text),
+        undoneTasks: undoneTodayTasks.slice(0, 6).map((t) => t.text),
+        mood: moodNow !== null ? MLAB[moodNow] : null,
+        todayNotes,
+      });
+      const out = await callNanoGPT({ model: FAST_MODEL, system: sys, user: usr, temperature: 0.35, maxTokens: 160 });
+      const cleaned = String(out || '').replace(/^["'«\s]+|["'»\s]+$/g, '').trim().slice(0, 220);
+      if (cleaned) aiLead = cleaned;
+    } catch (e) {
+      console.warn('[checkin] AI hint fallback:', e.message);
+    }
+  }
+  if (!aiLead) {
+    aiLead = (undoneHabits.length || undoneTodayTasks.length)
+      ? 'Может, что-то из этого сегодня тоже было?'
+      : 'На сегодня всё отмечено — осталось оценить самочувствие.';
+  }
+
+  const doneChips = [
+    ...doneHabits.map((h) => `${h.name} ✓`),
+    ...halfHabits.map((h) => `${h.name} ½`),
+    ...doneTodayTasks.slice(0, 4).map((t) => `${t.text.slice(0, 26)} ✓`),
+  ];
+
+  const lines = [`${demoPrefix}Вечерний чек-ин · ${d}`];
+  if (doneChips.length) lines.push(`Уже в копилке: ${doneChips.join(' · ')}`);
+  if (moodNow !== null) lines.push(`Самочувствие: ${MLAB[moodNow]} ✓`);
+  lines.push('', aiLead, '', 'Нажимай кнопки — отметки обновятся прямо здесь. Или напиши пару слов о дне в ответ.');
+
+  const keyboard = [];
+  /* Кнопки привычек (сначала неотмеченные, до 6 шт, по 2 в ряд) */
+  const showHabits = [...undoneHabits, ...halfHabits, ...doneHabits].slice(0, 6);
+  for (let i = 0; i < showHabits.length; i += 2) {
+    const row = showHabits.slice(i, i + 2).map((h) => {
+      const v = Number(h.log?.[d] || 0);
+      const mark = v >= 1 ? '✓' : (v === 0.5 ? '½' : '○');
+      return { text: `${mark} ${h.name.slice(0, 22)}`, callback_data: `chh:${h.id}` };
+    });
+    keyboard.push(row);
+  }
+  /* Кнопки открытых задач на сегодня (до 4 шт, по 1 в ряд) */
+  const showTasks = [...undoneTodayTasks, ...doneTodayTasks].slice(0, 4);
+  showTasks.forEach((t) => {
+    const mark = t.done ? '✓' : '○';
+    keyboard.push([{ text: `${mark} ${t.text.slice(0, 34)}`, callback_data: `cht:${t.id}` }]);
   });
+  /* 4 кнопки самочувствия */
+  const mBtn = (lv, label) => ({ text: (moodNow === lv ? '✓ ' : '') + label, callback_data: `mood:${lv}` });
+  keyboard.push([mBtn(0, '1 · Ужас'), mBtn(1, '2 · Чуть плохо')]);
+  keyboard.push([mBtn(2, '3 · Чуть хорошо'), mBtn(3, '4 · Очень хорошо')]);
+
+  return {
+    text: lines.join('\n'),
+    reply_markup: { inline_keyboard: keyboard },
+    hasPending: moodNow === null || undoneHabits.length > 0 || undoneTodayTasks.length > 0,
+    aiLead,
+  };
+}
+
+const CHECKIN_LEADS = new Map();
+
+async function sendEveningCheckin(chatId, storeFile = STATE_FILE, role = 'owner') {
+  const card = await buildEveningCheckin(storeFile, role, true);
+  const res = await tgCall('sendMessage', {
+    chat_id: chatId,
+    text: card.text,
+    reply_markup: card.reply_markup,
+  });
+  if (res?.ok && res.result?.message_id) {
+    CHECKIN_LEADS.set(`${chatId}:${res.result.message_id}`, card.aiLead);
+    if (CHECKIN_LEADS.size > 30) CHECKIN_LEADS.delete(CHECKIN_LEADS.keys().next().value);
+  }
 }
 
 function safeStrEq(a, b) {
@@ -869,7 +960,82 @@ async function handleTelegramUpdate(update) {
       return;
     }
     const targetFile = role === 'demo' ? DEMO_STATE_FILE : STATE_FILE;
+    const msgId = cq.message?.message_id;
+    const leadKey = chatId && msgId ? `${chatId}:${msgId}` : '';
+    const savedLead = leadKey ? (CHECKIN_LEADS.get(leadKey) || '') : '';
     const data = String(cq.data || '');
+
+    const refreshCheckinCard = async () => {
+      if (!chatId || !msgId) return;
+      const card = await buildEveningCheckin(targetFile, role, false, savedLead || 'Отметки обновлены.');
+      await tgCall('editMessageText', {
+        chat_id: chatId,
+        message_id: msgId,
+        text: card.text,
+        reply_markup: card.reply_markup,
+      }).catch(() => {});
+    };
+
+    if (data.startsWith('chh:')) {
+      const hid = data.slice(4);
+      const store = loadStore(targetFile);
+      const d = todayK();
+      const h = (store.tracker.habits || []).find((x) => x.id === hid && !x.archived);
+      if (h) {
+        if (!h.log) h.log = {};
+        const wasDone = Number(h.log[d] || 0) >= 1;
+        const ref = `h:${h.id}:${d}`;
+        if (wasDone) {
+          delete h.log[d];
+          store.tracker.events = (store.tracker.events || []).filter((e) => e.ref !== ref);
+        } else {
+          h.log[d] = 1;
+          if (!Array.isArray(store.tracker.events)) store.tracker.events = [];
+          if (h.sphereId && !store.tracker.events.some((e) => e.ref === ref)) {
+            store.tracker.events.push({ id: uid(), date: d, sphereId: h.sphereId, kind: 'habit', ref });
+          }
+        }
+        saveStore(store, targetFile);
+        await tgCall('answerCallbackQuery', { callback_query_id: cq.id, text: wasDone ? `Снято: ${h.name}` : `Отмечено (+1): ${h.name}` });
+        await refreshCheckinCard();
+      } else {
+        await tgCall('answerCallbackQuery', { callback_query_id: cq.id, text: 'Привычка не найдена' });
+      }
+      return;
+    }
+
+    if (data.startsWith('cht:')) {
+      const tid = data.slice(4);
+      const store = loadStore(targetFile);
+      const d = todayK();
+      const t = (store.tracker.tasks || []).find((x) => x.id === tid && !x.archivedAt);
+      if (t) {
+        const wasDone = !!t.done;
+        const sids = Array.isArray(t.sphereIds) && t.sphereIds.length ? t.sphereIds : (t.sphereId ? [t.sphereId] : []);
+        if (wasDone) {
+          t.done = false;
+          t.doneDate = null;
+          store.tracker.events = (store.tracker.events || []).filter((e) => !String(e.ref || '').startsWith(`t:${t.id}`));
+        } else {
+          t.done = true;
+          t.doneDate = d;
+          if (!Array.isArray(store.tracker.events)) store.tracker.events = [];
+          sids.forEach((sid) => {
+            const ref = `t:${t.id}:${sid}`;
+            if (!store.tracker.events.some((e) => e.ref === ref)) {
+              store.tracker.events.push({ id: uid(), date: d, sphereId: sid, kind: 'task', ref });
+            }
+          });
+        }
+        saveStore(store, targetFile);
+        await tgCall('answerCallbackQuery', { callback_query_id: cq.id, text: wasDone ? `Снято: ${t.text}` : `Выполнено (+1): ${t.text}` });
+        await refreshCheckinCard();
+      } else {
+        await tgCall('answerCallbackQuery', { callback_query_id: cq.id, text: 'Дело не найдено' });
+      }
+      return;
+    }
+
     if (data.startsWith('mood:')) {
       const lv = Number(data.slice(5));
       if ([0, 1, 2, 3].includes(lv)) {
@@ -879,13 +1045,8 @@ async function handleTelegramUpdate(update) {
         store.tracker.moods[d] = lv;
         if (role === 'owner') store.meta.lastCheckinDate = d;
         saveStore(store, targetFile);
-        await tgCall('answerCallbackQuery', { callback_query_id: cq.id, text: `Отмечено: ${MLAB[lv]}` });
-        if (chatId) {
-          await tgCall('sendMessage', {
-            chat_id: chatId,
-            text: `${role === 'demo' ? '🧪 [ДЕМО] ' : ''}Самочувствие за сегодня: ${MLAB[lv]}.\n\nЕсли хочешь — напиши пару слов: что сегодня сделал, что зарядило или какие мысли были.`,
-          });
-        }
+        await tgCall('answerCallbackQuery', { callback_query_id: cq.id, text: `Самочувствие: ${MLAB[lv]}` });
+        await refreshCheckinCard();
       }
       return;
     }
@@ -1077,7 +1238,8 @@ async function handleTelegramUpdate(update) {
   }
 
   if (text === '/checkin') {
-    await sendEveningCheckin(chatId);
+    await tgCall('sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
+    await sendEveningCheckin(chatId, targetFile, role);
     return;
   }
 
@@ -1162,14 +1324,15 @@ function startEveningScheduler() {
       const chatId = store.meta?.lastChatId;
       if (!chatId) return;
       if (store.meta.lastCheckinDate === d) return;
-      if (store.tracker.moods && store.tracker.moods[d] !== undefined) {
+      const preview = await buildEveningCheckin(STATE_FILE, 'owner', false, '');
+      if (!preview.hasPending) {
         store.meta.lastCheckinDate = d;
         saveStore(store);
         return;
       }
       store.meta.lastCheckinDate = d;
       saveStore(store);
-      await sendEveningCheckin(chatId);
+      await sendEveningCheckin(chatId, STATE_FILE, 'owner');
     } catch (e) {
       console.warn('[checkin] error:', e.message);
     }
