@@ -15,7 +15,7 @@ body {
 .app {
   display: flex;
   flex-direction: column;
-  height: 100dvh;
+  height: 100%;
 }
 
 .topbar {
@@ -84,7 +84,7 @@ body {
 /* ---------- экраны папок и досок ---------- */
 
 .screen {
-  height: 100dvh;
+  height: 100%;
   box-sizing: border-box;
   overflow-y: auto;
   background: #000;
