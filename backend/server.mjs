@@ -363,7 +363,7 @@ async function captureText(text, source = 'api', storeFile = STATE_FILE) {
   "reply": "одно короткое спокойное подтверждение по-русски без инфоцыганства"
 }
 Правила:
-- mood: 0=ужас, 1=чуть плохо, 2=чуть хорошо, 3=очень хорошо, null=не упомянуто.
+- mood: 0=ужас, 1=чуть плохо, 2=чуть хорошо, 3=очень хорошо, null=не упомянуто. Ставь mood ТОЛЬКО если пользователь явно говорит о своём самочувствии/настроении (устал, тревожно, ужасно, отлично себя чувствую, классный день). Оценка идеи или вещи («классная идея», «хороший фильм») — это НЕ самочувствие, ставь null.
 - Не придумывай лишнего: если просто приветствие/шум — оставь все массивы пустыми и mood=null.
 - Если пользователь упомянул, что уже сделал какую-то привычку или задачу из списков ниже — добавь её id в doneHabitIds / doneTaskIds (не дублируй в tasks).
 - Если наблюдение подходит под графу из tracked — клади в trackedHits (не дублируй в observations). Если не подходит ни под одну графу, но это важное наблюдение о себе — клади в observations.
@@ -482,33 +482,33 @@ async function captureText(text, source = 'api', storeFile = STATE_FILE) {
   });
 
   /* Заряжает */
-  (Array.isArray(parsed.charges) ? parsed.charges : []).forEach((c) => {
+  if (!bt.charges?.hidden) (Array.isArray(parsed.charges) ? parsed.charges : []).forEach((c) => {
     const tx = String(c || '').trim().slice(0, 240);
     if (!tx) return;
     const id = uid();
     tr.charges.push({ id, date: d, text: tx });
     undoRec.chargeIds.push(id);
-    receiptLines.push(`• Заряжает: ${tx}`);
+    receiptLines.push(`• ${bt.charges?.name || 'Заряжает'}: ${tx}`);
   });
 
   /* Благодарности */
-  (Array.isArray(parsed.gratitude) ? parsed.gratitude : []).forEach((g) => {
+  if (!bt.gratitude?.hidden) (Array.isArray(parsed.gratitude) ? parsed.gratitude : []).forEach((g) => {
     const tx = String(g || '').trim().slice(0, 160);
     if (!tx) return;
     const id = uid();
     tr.gratitude.push({ id, date: d, text: tx });
     undoRec.gratIds.push(id);
-    receiptLines.push(`• Благодарность: ${tx}`);
+    receiptLines.push(`• ${bt.gratitude?.name || 'Благодарность'}: ${tx}`);
   });
 
   /* Творчество */
-  (Array.isArray(parsed.creative) ? parsed.creative : []).forEach((c) => {
+  if (!bt.creative?.hidden) (Array.isArray(parsed.creative) ? parsed.creative : []).forEach((c) => {
     const tx = String(c?.text || '').trim().slice(0, 200);
     if (!tx) return;
     const id = uid();
     tr.creative.push({ id, date: d, text: tx, value: String(c?.value || '').trim().slice(0, 200) });
     undoRec.creativeIds.push(id);
-    receiptLines.push(`• Творчество: ${tx}`);
+    receiptLines.push(`• ${bt.creative?.name || 'Творчество'}: ${tx}`);
   });
 
   /* Пользовательские графы отслеживания */
