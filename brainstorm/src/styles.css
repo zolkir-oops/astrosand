@@ -128,12 +128,13 @@ body {
 .head-link {
   flex: none;
   border: 1px solid #3a3f42;
+  border-radius: 999px;
   color: #f2f2f2;
   text-decoration: none;
   font-size: 10px;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
-  padding: 10px 11px;
+  padding: 8px 13px;
   white-space: nowrap;
 }
 

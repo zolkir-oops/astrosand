@@ -673,7 +673,8 @@ const $=s=>document.querySelector(s);
 const $$=s=>Array.from(document.querySelectorAll(s));
 // ?test=1 — тестовая копия данных в отдельных ключах, не трогает основные
 const TEST_MODE=(()=>{try{return new URLSearchParams(location.search).get('test')==='1'}catch(e){return false}})();
-const KEY=TEST_MODE?'life-tracker-v1-test':'life-tracker-v1';
+const DEMO_ENTRY=(()=>{try{return new URLSearchParams(location.search).get('demo')==='1'}catch(e){return false}})();
+const KEY=TEST_MODE?'life-tracker-v1-test':(DEMO_ENTRY?'life-tracker-v1-demo':'life-tracker-v1');
 const TAU=Math.PI*2, START=-Math.PI/2, WIN=28;
 const pad=n=>String(n).padStart(2,'0');
 const dk=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
@@ -1282,9 +1283,40 @@ function seedDemo(){
     {id:uid(),date:backK(25),text:'Начала записывать сны',value:'сны не запомнила, но утром стало спокойнее'}
   ];
   S.thoughts=[
-    {id:uid(),text:'Больше прогулок без телефона',keys:['прогулк','без телефона'],createdAt:backK(20)},
-    {id:uid(),text:'Писать по 300 слов каждое утро',keys:['300 слов','писать каждое утро'],createdAt:backK(15)},
-    {id:uid(),text:'Не забывать про отдых',keys:['отдохнуть','отдых'],createdAt:backK(10)}
+    {id:uid(),text:'Больше прогулок без телефона',hint:'прогулки, тишина, отдых от экрана',keys:['прогулк','без телефона'],entries:[{id:uid(),date:backK(2),text:'Полчаса в парке без телефона — голова сразу ясная',source:'ai'}],createdAt:backK(20)},
+    {id:uid(),text:'Писать по 300 слов каждое утро',hint:'утренние тексты, черновики, заметки',keys:['300 слов','писать каждое утро'],entries:[],createdAt:backK(15)},
+    {id:uid(),text:'Не забывать про отдых',hint:'усталость, пауза, восстановление',keys:['отдохнуть','отдых'],entries:[],createdAt:backK(10)}
+  ];
+  const d1={id:uid(),name:'Контент и блог',sphereIds:[byName('Творчество'),byName('Работа')].filter(Boolean),createdAt:backK(28),archivedAt:null,brainFolderId:null};
+  const d2={id:uid(),name:'Тело и энергия',sphereIds:[byName('Здоровье'),byName('Отдых')].filter(Boolean),createdAt:backK(25),archivedAt:null,brainFolderId:null};
+  const d3={id:uid(),name:'Уютный дом',sphereIds:[byName('Дом')].filter(Boolean),createdAt:backK(20),archivedAt:null,brainFolderId:null};
+  S.directions=[d1,d2,d3];
+  S.directions.forEach(d=>{try{brainSyncDirection(d)}catch(e){}});
+  const p1={id:uid(),name:'Серия постов про привычки',sphereId:byName('Творчество'),directionId:d1.id,stages:[
+    {id:uid(),name:'Набросать 5 тем',done:true,doneDate:backK(6)},
+    {id:uid(),name:'Написать первый выпуск',done:false,doneDate:null},
+    {id:uid(),name:'Оформить обложку',done:false,doneDate:null}
+  ],notes:[],createdAt:backK(14),archivedAt:null,archivedWithDir:null,brainBoardId:null};
+  const p2={id:uid(),name:'Подготовка к 10 км',sphereId:byName('Здоровье'),directionId:d2.id,stages:[
+    {id:uid(),name:'Подобрать кроссовки',done:true,doneDate:backK(10)},
+    {id:uid(),name:'План пробежек на месяц',done:false,doneDate:null}
+  ],notes:[],createdAt:backK(18),archivedAt:null,archivedWithDir:null,brainBoardId:null};
+  const p3={id:uid(),name:'Обновить коридор',sphereId:byName('Дом'),directionId:d3.id,stages:[
+    {id:uid(),name:'Замеры и выбор полки',done:true,doneDate:backK(5)},
+    {id:uid(),name:'Свет и покраска стен',done:false,doneDate:null}
+  ],notes:[],createdAt:backK(12),archivedAt:null,archivedWithDir:null,brainBoardId:null};
+  S.projects=[p1,p2,p3];
+  S.projects.forEach(p=>{try{brainSyncProject(p)}catch(e){}});
+  S.goals=[
+    {id:uid(),name:'12 тренировок в месяц',sphereId:byName('Здоровье'),projectId:p2.id,unit:'тренировки',target:12,kind:'period',period:'month',deadline:null,habitId:null,onHome:true,_homeV2:true,archived:false,createdAt:backK(20),entries:[
+      {id:uid(),date:backK(12),val:2,note:''},{id:uid(),date:backK(8),val:2,note:''},{id:uid(),date:backK(4),val:2,note:''},{id:uid(),date:backK(1),val:1,note:''}
+    ]},
+    {id:uid(),name:'4 выпуска в месяц',sphereId:byName('Творчество'),projectId:p1.id,unit:'раз',target:4,kind:'period',period:'month',deadline:null,habitId:null,onHome:true,_homeV2:true,archived:false,createdAt:backK(14),entries:[
+      {id:uid(),date:backK(9),val:1,note:''},{id:uid(),date:backK(3),val:1,note:''}
+    ]},
+    {id:uid(),name:'Прочитать 300 страниц',sphereId:byName('Творчество'),projectId:null,unit:'страницы',target:300,kind:'period',period:'month',deadline:null,habitId:null,onHome:false,_homeV2:true,archived:false,createdAt:backK(18),entries:[
+      {id:uid(),date:backK(10),val:80,note:''},{id:uid(),date:backK(3),val:60,note:''}
+    ]}
   ];
   for(let d=44;d>=0;d--){
     const k=backK(d),q=r();
@@ -3018,24 +3050,41 @@ function archCol(fid,label,list){
     (list.length?'':'<div class="aempty">пусто</div>')+
   '</div>';
 }
+function brainAppUrl(params){
+  const q=[];
+  if(TEST_MODE)q.push('test=1');
+  if(params)Object.keys(params).forEach(k=>{if(params[k])q.push(k+'='+encodeURIComponent(params[k]))});
+  return './brainstorm-app/index.html'+(q.length?'?'+q.join('&'):'');
+}
 function viewBrain(){
-  // Brainstorm 2.0 живёт отдельным приложением в папке brainstorm-app/.
-  // Вкладка BRAINSTORM снизу открывает общий список папок и досок.
-  // Доска проекта (brainView) открывается поверх экрана по адресу ?board=<id>,
-  // сверху — «назад» в проект.
-  if(!brainView)return '<iframe class="brainframe" src="./brainstorm-app/index.html?v=3'+(TEST_MODE?'&test=1':'')+'" title="Brainstorm — папки, доски, холст"></iframe>';
-  const bv=brainView||{};
-  const boardId=bv.boardId||'inbox-board';
-  const bp=bv.projectId?projectById(bv.projectId):null;
-  const backLabel=bp?('‹ '+bp.name.toUpperCase()):'‹ НАЗАД';
-  const title=bv.title||bp?.name||'BRAINSTORM';
-  return '<div class="brainhead"><button class="sback" data-a="brain-back">'+esc(backLabel)+'</button><span class="mt" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">BRAINSTORM · '+esc(title)+'</span></div>'+
-    '<iframe class="brainframe head" src="./brainstorm-app/index.html?v=3&board='+encodeURIComponent(boardId)+(TEST_MODE?'&test=1':'')+'" title="Brainstorm — доска проекта"></iframe>';
+  // Нативный экран Brainstorm внутри ASTROSAND: открывает холст на весь экран без iframe
+  // (100% стабильно в iOS Telegram Mini App и с общим localStorage).
+  const db=brainLoad();
+  const folders=(db.folders||[]);
+  const boards=(db.boards||[]).filter(b=>!b.archivedAt);
+  let h='<div class="fr"><div class="pghd"><span class="pt">BRAINSTORM</span><span class="pd">папки и доски</span></div>'+
+    '<div class="note" style="padding:0 14px 12px">Бесконечный холст для идей, схем и заметок. Отсюда можно отправлять строки прямо в задачи.</div>'+
+    '<div style="padding:0 12px 12px"><a class="pri" href="'+brainAppUrl()+'" style="display:block;text-align:center;text-decoration:none;background:var(--tx);color:#000;border:1px solid var(--tx);border-radius:12px;padding:12px 14px;font-size:11px;letter-spacing:.1em">ОТКРЫТЬ BRAINSTORM ›</a></div></div>';
+  h+='<div class="fr"><div class="top"><span>ПАПКИ</span><span class="mt">'+folders.length+'</span></div>';
+  folders.forEach(f=>{
+    const cnt=boards.filter(b=>b.folderId===f.id).length;
+    h+='<a class="srow" href="'+brainAppUrl({folder:f.id})+'" style="display:block;text-decoration:none;color:inherit"><div class="sline"><span class="sname">'+esc(f.name)+'</span><span class="scnt"><b>'+cnt+'</b>'+plural(cnt,'доска','доски','досок')+'</span><span class="chev">›</span></div></a>';
+  });
+  h+='</div>';
+  if(boards.length){
+    const recent=boards.slice().sort((a,b)=>(b.updatedAt||'')<(a.updatedAt||'')?-1:1).slice(0,6);
+    h+='<div class="fr"><div class="top"><span>НЕДАВНИЕ ДОСКИ</span><span class="mt">'+boards.length+'</span></div>';
+    recent.forEach(b=>{
+      const fn=(folders.find(x=>x.id===b.folderId)||{}).name||'';
+      h+='<a class="srow" href="'+brainAppUrl({board:b.id})+'" style="display:block;text-decoration:none;color:inherit"><div class="sline"><span class="sname">'+esc(b.name)+'</span><span class="scnt">'+(fn?esc(fn):'')+'</span><span class="chev">›</span></div></a>';
+    });
+    h+='</div>';
+  }
+  return h;
 }
 function openBrainBoard(boardId,title,projectId){
   if(!boardId){toast('Доска Brainstorm не найдена');return}
-  brainView={boardId:boardId,title:title||'BRAINSTORM',projectId:projectId||null};
-  refresh();window.scrollTo(0,0);
+  window.location.href=brainAppUrl({board:boardId});
 }
 function openBrainForProject(p){
   if(!p)return;
@@ -5200,8 +5249,8 @@ function refresh(){
   else if(tab==='summary')bodyHTML=viewSummary();
   else if(tab==='thoughts')bodyHTML=viewThoughts();
   else bodyHTML=viewSpheres();
-  const showTop=!brainView&&tab!=='brain';
-  document.body.classList.toggle('in-brain',!showTop);
+  const showTop=true;
+  document.body.classList.remove('in-brain');
   $('#screen').innerHTML=(showTop?renderTopbar():'')+bodyHTML;
   if(tab==='spheres')mountCanvas('discSlot',cvDisc);
   if(tab==='habits'){
@@ -5642,8 +5691,9 @@ const INTRO_SLIDES=[
   }
 ];
 const TOUR_STEPS=[
-  {tab:'spheres',title:'СФЕРЫ И КОЛЕСО',body:'Живая карта твоего баланса. Переключай День / Месяц / 3 месяца (выбор запомнится) и нажимай на любую сферу, чтобы открыть её цели и проекты.'},
-  {tab:'tasks',title:'ЗАДАЧИ',body:'Твой лист дел: «Сегодня», «Потом» и «Когда-нибудь». Перетаскивай задачи между колонками, добавляй подзадачи или просто надиктуй боту.'},
+  {tab:'spheres',title:'СФЕРЫ И КОЛЕСО',body:'Живая карта твоего баланса. Переключай День / Месяц / 3 месяца (выбор запомнится) и нажимай на любую сферу, чтобы открыть её цели и задачи.'},
+  {tab:'spheres',title:'НАПРАВЛЕНИЯ, ЦЕЛИ И ПРОЕКТЫ',body:'Большие ветки жизни собираются в Направления. Внутри направления живут твои Цели и Проекты с этапами и отдельными досками Brainstorm.'},
+  {tab:'tasks',title:'ЗАДАЧИ И СВЯЗЬ СО СФЕРАМИ',body:'Лист дел: «Сегодня», «Потом» и «Когда-нибудь». Важно привязывать дела к сферам — именно выполненные дела и привычки наполняют Колесо баланса. Диктуй боту — ИИ сам привяжет сферу.'},
   {tab:'habits',title:'ПРИВЫЧКИ И САМОЧУВСТВИЕ',body:'Созвездие привычек и волна настроения. Тап по привычке: сделано → наполовину → снято. В 23:00 бот сам спросит, как прошёл день.'},
   {tab:'brain',title:'BRAINSTORM',body:'Бесконечная доска идей с папками и холстом. Рисуй схемы, собирай заметки и отправляй нужное прямо в задачи.'},
   {tab:'summary',title:'ИТОГ МЕСЯЦА',body:'Живой выпуск итогов: главные узоры месяца, перекличка сфер и кнопка ↻ для нового взгляда на события.'},
@@ -5802,16 +5852,17 @@ function startInterfaceTour(){
 
 /* ================= запуск ================= */
 function boot(){
-  S=load();
-  if(!S){seedDemo()}
+  if(DEMO_ENTRY){seedDemo()}
+  else{S=load();if(!S){seedDemo()}}
   if(!OB)resetOb();
   if(!S.onboarded&&!OB)resetOb();
   ensureSummaries();
   refresh();
-  pullRemoteState(true);
+  if(!DEMO_ENTRY)pullRemoteState(true);
   startBgDust();
   playSplash();
-  if(S.onboarded){setTimeout(()=>startTour(false),2350)}
+  if(DEMO_ENTRY){setTimeout(()=>startTour(true),2350)}
+  else if(S.onboarded){setTimeout(()=>startTour(false),2350)}
   requestAnimationFrame(loop);
 }
 boot();

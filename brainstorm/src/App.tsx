@@ -254,7 +254,7 @@ function FoldersScreen({
           <div className="scr-sub">Папки и доски. Входящие — сюда падают голосовые из Telegram и доски из удалённых папок.</div>
         </div>
         {window.self === window.top && location.pathname.includes('brainstorm-app/') ? (
-          <a className="head-link" href="../index.html">← Трекер жизни</a>
+          <a className="head-link" href="../index.html">‹ ASTROSAND</a>
         ) : null}
       </div>
       <button
