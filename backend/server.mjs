@@ -618,7 +618,7 @@ async function generateSummary(monthKey, formatHint, storeFile = STATE_FILE) {
 }
 
 /* ---------------- Telegram Bot + вечерний чек-ин в 23:00 ---------------- */
-function tgPostViaHttpProxy(proxyUrlStr, targetPath, jsonBody) {
+function tgRawViaHttpProxy(proxyUrlStr, method, targetPath, extraHeaders, bodyBuf) {
   return new Promise((resolve, reject) => {
     const p = new URL(proxyUrlStr);
     const headers = { Host: 'api.telegram.org:443' };
@@ -639,33 +639,28 @@ function tgPostViaHttpProxy(proxyUrlStr, targetPath, jsonBody) {
         socket.destroy();
         return reject(new Error(`Proxy CONNECT failed: HTTP ${res.statusCode}`));
       }
-      const payload = Buffer.from(jsonBody, 'utf8');
       const tlsSocket = tls.connect({ socket, servername: 'api.telegram.org' });
+      const reqHeaders = Object.assign({}, extraHeaders || {});
+      if (bodyBuf) reqHeaders['Content-Length'] = bodyBuf.length;
       const req = https.request({
         hostname: 'api.telegram.org',
         path: targetPath,
-        method: 'POST',
+        method,
         createConnection: () => tlsSocket,
-        headers: {
-          'Content-Type': 'application/json',
-          'Content-Length': payload.length,
-        },
+        headers: reqHeaders,
         timeout: 45000,
       }, (resp) => {
         const chunks = [];
         resp.on('data', (c) => chunks.push(c));
         resp.on('end', () => {
           tlsSocket.destroy();
-          try {
-            resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
-          } catch (e) {
-            reject(e);
-          }
+          resolve(Buffer.concat(chunks));
         });
       });
       req.on('timeout', () => { req.destroy(new Error('Telegram request timeout')); });
       req.on('error', (err) => { tlsSocket.destroy(); socket.destroy(); reject(err); });
-      req.end(payload);
+      if (bodyBuf) req.end(bodyBuf);
+      else req.end();
     });
     connectReq.on('timeout', () => { connectReq.destroy(new Error('Proxy CONNECT timeout')); });
     connectReq.on('error', reject);
@@ -675,9 +670,16 @@ function tgPostViaHttpProxy(proxyUrlStr, targetPath, jsonBody) {
 
 async function tgCall(method, body) {
   if (!TELEGRAM_BOT_TOKEN) return null;
-  const payload = JSON.stringify(body);
+  const payload = Buffer.from(JSON.stringify(body), 'utf8');
   if (TELEGRAM_PROXY) {
-    return tgPostViaHttpProxy(TELEGRAM_PROXY, `/bot${TELEGRAM_BOT_TOKEN}/${method}`, payload);
+    const buf = await tgRawViaHttpProxy(
+      TELEGRAM_PROXY,
+      'POST',
+      `/bot${TELEGRAM_BOT_TOKEN}/${method}`,
+      { 'Content-Type': 'application/json' },
+      payload,
+    );
+    return JSON.parse(buf.toString('utf8'));
   }
   const res = await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/${method}`, {
     method: 'POST',
@@ -685,6 +687,41 @@ async function tgCall(method, body) {
     body: payload,
   });
   return res.json();
+}
+
+async function tgSendDocument(chatId, filename, jsonStr, caption) {
+  if (!TELEGRAM_BOT_TOKEN) return null;
+  const boundary = '----AstrosandBoundary' + crypto.randomBytes(8).toString('hex');
+  const parts = [
+    `--${boundary}\r\nContent-Disposition: form-data; name="chat_id"\r\n\r\n${chatId}\r\n`,
+    caption ? `--${boundary}\r\nContent-Disposition: form-data; name="caption"\r\n\r\n${caption}\r\n` : '',
+    `--${boundary}\r\nContent-Disposition: form-data; name="document"; filename="${filename}"\r\nContent-Type: application/json\r\n\r\n`,
+  ];
+  const bodyBuf = Buffer.concat([
+    Buffer.from(parts.join(''), 'utf8'),
+    Buffer.from(jsonStr, 'utf8'),
+    Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8'),
+  ]);
+  const headers = { 'Content-Type': `multipart/form-data; boundary=${boundary}` };
+  if (TELEGRAM_PROXY) {
+    const buf = await tgRawViaHttpProxy(TELEGRAM_PROXY, 'POST', `/bot${TELEGRAM_BOT_TOKEN}/sendDocument`, headers, bodyBuf);
+    return JSON.parse(buf.toString('utf8'));
+  }
+  const res = await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument`, {
+    method: 'POST',
+    headers,
+    body: bodyBuf,
+  });
+  return res.json();
+}
+
+async function tgDownloadFile(filePath) {
+  if (!TELEGRAM_BOT_TOKEN) throw new Error('bot disabled');
+  if (TELEGRAM_PROXY) {
+    return tgRawViaHttpProxy(TELEGRAM_PROXY, 'GET', `/file/bot${TELEGRAM_BOT_TOKEN}/${filePath}`, {}, null);
+  }
+  const res = await fetch(`https://api.telegram.org/file/bot${TELEGRAM_BOT_TOKEN}/${filePath}`);
+  return Buffer.from(await res.arrayBuffer());
 }
 
 async function sendEveningCheckin(chatId) {
@@ -841,8 +878,71 @@ async function handleTelegramUpdate(update) {
     saveStore(st0, STATE_FILE);
   }
 
+  /* Приём JSON-файла экспорта из приложения для импорта на сервер (только владелец) */
+  if (msg.document) {
+    if (role !== 'owner') {
+      await tgCall('sendMessage', { chat_id: chatId, text: 'Импорт файлов доступен только владельцу.' });
+      return;
+    }
+    const doc = msg.document;
+    const fname = String(doc.file_name || '').toLowerCase();
+    if (!fname.endsWith('.json') || (doc.file_size || 0) > 5_000_000) {
+      await tgCall('sendMessage', { chat_id: chatId, text: 'Пришли .json файл экспорта ASTROSAND (до 5 МБ).' });
+      return;
+    }
+    try {
+      const gf = await tgCall('getFile', { file_id: doc.file_id });
+      if (!gf?.ok || !gf.result?.file_path) throw new Error('не удалось получить файл от Telegram');
+      const rawBuf = await tgDownloadFile(gf.result.file_path);
+      const parsed = JSON.parse(rawBuf.toString('utf8'));
+      const tr = parsed.tracker && Array.isArray(parsed.tracker.spheres) ? parsed.tracker : parsed;
+      if (!tr || !Array.isArray(tr.spheres) || !Array.isArray(tr.tasks)) {
+        await tgCall('sendMessage', { chat_id: chatId, text: 'Этот JSON не похож на резервную копию ASTROSAND.' });
+        return;
+      }
+      const brain = parsed.__brainstorm || parsed.brainstorm || null;
+      const cleanTracker = Object.assign({}, tr);
+      delete cleanTracker.__brainstorm;
+      const store = loadStore(STATE_FILE);
+      store.tracker = cleanTracker;
+      if (brain && typeof brain === 'object') store.brainstorm = brain;
+      saveStore(store, STATE_FILE);
+      const spN = (cleanTracker.spheres || []).filter((s) => !s.archived).length;
+      const tN = (cleanTracker.tasks || []).filter((t) => !t.done && !t.archivedAt).length;
+      const hN = (cleanTracker.habits || []).filter((h) => !h.archived).length;
+      await tgCall('sendMessage', {
+        chat_id: chatId,
+        text: `✅ База на сервере обновлена из файла!\nСфер: ${spN} · активных задач: ${tN} · привычек: ${hN}`,
+      });
+    } catch (e) {
+      await tgCall('sendMessage', { chat_id: chatId, text: `Не вышло импортировать файл: ${e.message}` });
+    }
+    return;
+  }
+
   if (!text) {
-    await tgCall('sendMessage', { chat_id: chatId, text: 'Пока принимаю текст (диктовка с клавиатуры iPhone уже работает).' });
+    await tgCall('sendMessage', { chat_id: chatId, text: 'Пока принимаю текст (диктовка с клавиатуры iPhone уже работает) или .json файл экспорта.' });
+    return;
+  }
+
+  if (text === '/backup' || text === '/export') {
+    if (role !== 'owner') {
+      await tgCall('sendMessage', { chat_id: chatId, text: 'Экспорт базы доступен только владельцу.' });
+      return;
+    }
+    try {
+      const store = loadStore(STATE_FILE);
+      const exportObj = Object.assign({}, store.tracker, store.brainstorm ? { __brainstorm: store.brainstorm } : {});
+      const fname = `astrosand-${todayK()}.json`;
+      await tgSendDocument(
+        chatId,
+        fname,
+        JSON.stringify(exportObj, null, 2),
+        'Резервная копия с сервера. В приложении: ⚙ Настройки → Импорт данных.',
+      );
+    } catch (e) {
+      await tgCall('sendMessage', { chat_id: chatId, text: `Не вышло выгрузить бэкап: ${e.message}` });
+    }
     return;
   }
 
@@ -872,7 +972,7 @@ async function handleTelegramUpdate(update) {
       : undefined;
     await tgCall('sendMessage', {
       chat_id: chatId,
-      text: `${demoPrefix}Привет. Просто пиши или диктуй сюда мысли, дела и настроение — я разложу их по графам и покажу, куда что положил.\n\nКоманды:\n/today — что на сегодня\n/checkin — вечерний чек-ин прямо сейчас\n/summary — итог месяца от ИИ\n/login — сменить режим / ввести пароль заново`,
+      text: `${demoPrefix}Привет. Просто пиши или диктуй сюда мысли, дела и настроение — я разложу их по графам и покажу, куда что положил.\n\nКоманды:\n/today — что на сегодня\n/checkin — вечерний чек-ин прямо сейчас\n/summary — итог месяца от ИИ\n/backup — скачать базу с сервера (.json)\n/login — сменить режим / ввести пароль заново`,
       reply_markup: replyMarkup,
     });
     return;
