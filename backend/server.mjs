@@ -784,6 +784,12 @@ async function handleTelegramUpdate(update) {
     st0.meta.lastChatId = chatId;
     saveStore(st0, STATE_FILE);
     await tgCall('deleteMessage', { chat_id: chatId, message_id: msg.message_id }).catch(() => {});
+    if (WEBAPP_URL) {
+      await tgCall('setChatMenuButton', {
+        chat_id: chatId,
+        menu_button: { type: 'web_app', text: 'ASTROSAND', web_app: { url: WEBAPP_URL } },
+      }).catch(() => {});
+    }
     await tgCall('sendMessage', {
       chat_id: chatId,
       text: '🔓 Доступ владельца открыт. Сообщение с паролем удалено.\n\nПросто пиши или диктуй мысли, дела и настроение — я разложу их по графам.',
@@ -799,6 +805,12 @@ async function handleTelegramUpdate(update) {
     loadStore(DEMO_STATE_FILE);
     await tgCall('deleteMessage', { chat_id: chatId, message_id: msg.message_id }).catch(() => {});
     const demoUrl = WEBAPP_URL ? (WEBAPP_URL + (WEBAPP_URL.includes('?') ? '&' : '?') + 'demo=1') : '';
+    if (demoUrl) {
+      await tgCall('setChatMenuButton', {
+        chat_id: chatId,
+        menu_button: { type: 'web_app', text: 'ASTROSAND', web_app: { url: demoUrl } },
+      }).catch(() => {});
+    }
     const replyMarkup = demoUrl
       ? { inline_keyboard: [[{ text: 'Открыть ASTROSAND (демо)', web_app: { url: demoUrl } }]] }
       : undefined;
