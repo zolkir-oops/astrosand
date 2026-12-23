@@ -1,0 +1,18 @@
+services:
+  astrosand:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    container_name: astrosand
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8123}:8123"
+    env_file:
+      - ./secrets/.env
+    environment:
+      - DATA_DIR=/data
+    volumes:
+      - astrosand_data:/data
+
+volumes:
+  astrosand_data:

@@ -1,0 +1,28 @@
+# Секреты и локальные данные (НИКОГДА не коммитить)
+backend/secrets/
+backend/.env
+backend/data/
+.env
+.env.*
+!.env.example
+
+# Зависимости и временные артефакты
+brainstorm/node_modules/
+brainstorm/dist/
+node_modules/
+*.bak-*
+*.tsbuildinfo
+.DS_Store
+Thumbs.db
+
+# Черновики и рабочие заметки
+session.json
+HANDOFF.md
+TODO.md
+AGENTS.md
+CLOUD_README.md
+mood.html
+mood2.html
+strip.html
+fonts.html
+brainstorm2.html

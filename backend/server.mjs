@@ -1,0 +1,1069 @@
+/**
+ * ASTROSAND — минимальный production-ready бэкенд (Node 20+, без зависимостей).
+ *
+ * Что делает:
+ * 1. Раздаёт статику трекера и Brainstorm с одного origin (index.html, brainstorm-app/, assets/).
+ * 2. Хранит состояние в DATA_DIR/state.json (трекер + brainstorm).
+ * 3. POST /api/capture — принимает текст/диктовку, через NanoGPT раскладывает в:
+ *    задачи, выполненные дела/привычки, «заряжает», благодарности, идеи,
+ *    пользовательские графы отслеживания (или страховочную графу «Наблюдения») и самочувствие.
+ *    Возвращает подробную сводку (что куда положено) + поддерживает отмену последнего разбора.
+ * 4. POST /api/summary — генерирует вариативный выпуск «Итога месяца» через NanoGPT.
+ * 5. Telegram-бот: webhook (при PUBLIC_URL) или long polling локально, кнопка Mini App,
+ *    вечерний чек-ин в 23:00 с 4 кнопками самочувствия и кнопка «↩ Отменить» под каждым разбором.
+ */
+
+import http from 'node:http';
+import https from 'node:https';
+import tls from 'node:tls';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT_DIR = path.resolve(__dirname, '..');
+
+/* Автозагрузка backend/secrets/.env или backend/.env (если есть) */
+for (const envPath of [path.join(__dirname, 'secrets', '.env'), path.join(__dirname, '.env')]) {
+  if (fs.existsSync(envPath)) {
+    for (const line of fs.readFileSync(envPath, 'utf8').split(/\r?\n/)) {
+      const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
+      if (m && !process.env[m[1]]) process.env[m[1]] = m[2].replace(/^['"]|['"]$/g, '');
+    }
+  }
+}
+
+/* ---------------- конфигурация ---------------- */
+const PORT = Number(process.env.PORT || 8123);
+const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, 'data'));
+const STATE_FILE = path.join(DATA_DIR, 'state.json');
+const DEMO_STATE_FILE = path.join(DATA_DIR, 'demo-state.json');
+
+const API_TOKEN = (process.env.API_TOKEN || '').trim();
+const NANOGPT_API_KEY = (process.env.NANOGPT_API_KEY || '').trim();
+const NANOGPT_BASE_URL = (process.env.NANOGPT_BASE_URL || 'https://nano-gpt.com/api/v1').replace(/\/+$/, '');
+const FAST_MODEL = (process.env.FAST_MODEL || 'gemini-2.5-flash-lite').trim();
+const SUMMARY_MODEL = (process.env.SUMMARY_MODEL || 'anthropic/claude-haiku-latest').trim();
+
+const TELEGRAM_BOT_TOKEN = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
+const TELEGRAM_PROXY = (process.env.TELEGRAM_PROXY || process.env.PROXY_URL || '').trim();
+const BOT_PASSWORD = (process.env.BOT_PASSWORD || '').trim();
+const DEMO_PASSWORD = (process.env.DEMO_PASSWORD ?? '0101').trim();
+const PUBLIC_URL = (process.env.PUBLIC_URL || '').trim().replace(/\/+$/, '');
+const WEBAPP_URL = (process.env.WEBAPP_URL || PUBLIC_URL || '').trim().replace(/\/+$/, '');
+const WEBHOOK_SECRET = (process.env.WEBHOOK_SECRET || '').trim();
+const ALLOWED_TG_IDS = new Set(
+  (process.env.ALLOWED_TG_USER_IDS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
+);
+const CHECKIN_HOUR = Number(process.env.CHECKIN_HOUR ?? 23);
+const TZ_OFFSET_HOURS = Number(process.env.TZ_OFFSET_HOURS ?? 3);
+
+const MLAB = ['ужас', 'чуть плохо', 'чуть хорошо', 'очень хорошо'];
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.ico': 'image/x-icon',
+};
+
+/* ---------------- утилиты ---------------- */
+const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-3);
+const pad = (n) => String(n).padStart(2, '0');
+function localNow() {
+  return new Date(Date.now() + TZ_OFFSET_HOURS * 3600 * 1000);
+}
+const todayK = () => {
+  const d = localNow();
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+};
+
+function ensureDir(dir) {
+  fs.mkdirSync(dir, { recursive: true });
+}
+
+function defaultState() {
+  const nowIso = new Date().toISOString();
+  return {
+    tracker: {
+      v: 1,
+      onboarded: true,
+      name: '',
+      character: false,
+      charIndex: null,
+      createdAt: todayK(),
+      spheres: [
+        { id: 'sp-home', name: 'Дом', shape: 'sq', archived: false },
+        { id: 'sp-health', name: 'Здоровье', shape: 'ci', archived: false },
+        { id: 'sp-work', name: 'Работа', shape: 'tri', archived: false },
+        { id: 'sp-create', name: 'Творчество', shape: 'dia', archived: false },
+        { id: 'sp-love', name: 'Отношения', shape: 'hex', archived: false },
+        { id: 'sp-rest', name: 'Отдых', shape: 'half', archived: false },
+      ],
+      habits: [],
+      tasks: [],
+      sheets: [{ id: 'sh-main', createdAt: todayK(), archivedAt: null }],
+      curSheet: 'sh-main',
+      fields: [
+        { id: 'today', name: 'СЕГОДНЯ', collapsed: false },
+        { id: 'later', name: 'ПОТОМ', collapsed: false },
+        { id: 'someday', name: 'КОГДА-НИБУДЬ', collapsed: false },
+      ],
+      brain: [],
+      charges: [],
+      creative: [],
+      gratitude: [],
+      thoughts: [],
+      summaries: [],
+      boards: [],
+      folders: [],
+      stickers: [],
+      archFolders: [],
+      curBoard: null,
+      moods: {},
+      events: [],
+      projects: [],
+      goals: [],
+      directions: [],
+    },
+    brainstorm: {
+      v: 1,
+      folders: [{ id: 'inbox-folder', name: 'Входящие', system: true, createdAt: nowIso }],
+      boards: [{ id: 'inbox-board', folderId: 'inbox-folder', name: 'Входящие', createdAt: nowIso, updatedAt: nowIso, archivedAt: null, scene: null }],
+    },
+    meta: { lastCheckinDate: null, lastChatId: null },
+    updatedAt: nowIso,
+  };
+}
+
+function defaultDemoState() {
+  const base = defaultState();
+  const d = todayK();
+  base.tracker.name = 'Демо-гость';
+  base.tracker.habits = [
+    { id: 'dh-1', name: 'Зарядка 15 мин', sphereId: 'sp-health', archived: false, log: { [d]: 1 } },
+    { id: 'dh-2', name: 'Чтение 20 страниц', sphereId: 'sp-create', archived: false, log: {} },
+    { id: 'dh-3', name: 'Прогулка без телефона', sphereId: 'sp-rest', archived: false, log: {} },
+  ];
+  base.tracker.tasks = [
+    { id: 'dt-1', text: 'Разобрать рабочую почту', fieldId: 'today', sheetId: 'sh-main', sphereIds: ['sp-work'], done: false, date: d, createdAt: d },
+    { id: 'dt-2', text: 'Купить кофе и фрукты домой', fieldId: 'today', sheetId: 'sh-main', sphereIds: ['sp-home'], done: false, date: d, createdAt: d },
+    { id: 'dt-3', text: 'Сделать растяжку вечером', fieldId: 'today', sheetId: 'sh-main', sphereIds: ['sp-health'], done: false, date: d, createdAt: d },
+    { id: 'dt-4', text: 'Набросать идеи на выходные', fieldId: 'later', sheetId: 'sh-main', sphereIds: ['sp-rest', 'sp-love'], done: false, date: d, createdAt: d },
+  ];
+  base.tracker.thoughts = [
+    { id: 'dth-1', text: 'Что забирает энергию', hint: 'усталость, раздражение, перегруз', keys: [], entries: [{ id: 'de-1', date: d, text: 'Долгий созвон без повестки', source: 'demo' }], createdAt: d },
+    { id: 'dth-2', text: 'Маленькие победы', hint: 'гордость, получилось, справился', keys: [], entries: [{ id: 'de-2', date: d, text: 'Успел на утреннюю зарядку', source: 'demo' }], createdAt: d },
+  ];
+  base.tracker.charges = [{ id: 'dc-1', date: d, text: 'Утренний кофе в тишине' }];
+  base.tracker.gratitude = [{ id: 'dg-1', date: d, text: 'Спокойный старт дня' }];
+  base.tracker.moods = { [d]: 2 };
+  base.tracker.events = [
+    { id: 'dev-1', date: d, sphereId: 'sp-health', ref: `h:dh-1:${d}` },
+  ];
+  return base;
+}
+
+function loadStore(filePath = STATE_FILE) {
+  ensureDir(DATA_DIR);
+  try {
+    if (fs.existsSync(filePath)) {
+      const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+      if (parsed && parsed.tracker && Array.isArray(parsed.tracker.spheres)) {
+        if (!parsed.meta) parsed.meta = { lastCheckinDate: null, lastChatId: null };
+        return parsed;
+      }
+    }
+  } catch (e) {
+    console.error(`[store] failed to read ${path.basename(filePath)}:`, e.message);
+  }
+  const fresh = filePath === DEMO_STATE_FILE ? defaultDemoState() : defaultState();
+  saveStore(fresh, filePath);
+  return fresh;
+}
+
+function saveStore(store, filePath = STATE_FILE) {
+  ensureDir(DATA_DIR);
+  store.updatedAt = new Date().toISOString();
+  const tmp = filePath + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(store, null, 2), 'utf8');
+  fs.renameSync(tmp, filePath);
+}
+
+/* ---------------- авторизация ---------------- */
+function safeEq(a, b) {
+  const ab = Buffer.from(String(a || ''));
+  const bb = Buffer.from(String(b || ''));
+  if (ab.length !== bb.length) return false;
+  return crypto.timingSafeEqual(ab, bb);
+}
+
+function verifyApiAuth(req) {
+  if (!API_TOKEN) return true;
+  const auth = req.headers.authorization || '';
+  const bearer = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+  const headerTok = String(req.headers['x-api-token'] || '').trim();
+  const candidate = bearer || headerTok;
+  return candidate && safeEq(candidate, API_TOKEN);
+}
+
+/* ---------------- NanoGPT клиент ---------------- */
+async function callNanoGPT({ model, system, user, temperature = 0.3, maxTokens = 900 }) {
+  if (!NANOGPT_API_KEY) throw new Error('NANOGPT_API_KEY is not configured');
+  const res = await fetch(`${NANOGPT_BASE_URL}/chat/completions`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${NANOGPT_API_KEY}`,
+    },
+    body: JSON.stringify({
+      model,
+      temperature,
+      max_tokens: maxTokens,
+      messages: [
+        { role: 'system', content: system },
+        { role: 'user', content: user },
+      ],
+    }),
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`NanoGPT ${res.status}: ${errText.slice(0, 300)}`);
+  }
+  const data = await res.json();
+  return data?.choices?.[0]?.message?.content || '';
+}
+
+function extractJson(text) {
+  const raw = String(text || '').trim();
+  const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fenced ? fenced[1].trim() : raw;
+  const start = candidate.indexOf('{');
+  const end = candidate.lastIndexOf('}');
+  if (start === -1 || end === -1 || end <= start) throw new Error('AI response did not contain JSON');
+  return JSON.parse(candidate.slice(start, end + 1));
+}
+
+/* ---------------- буфер отмены последних разборов ---------------- */
+const UNDO_LOG = new Map();
+
+function undoCapture(undoId) {
+  const rec = UNDO_LOG.get(undoId);
+  if (!rec) return { ok: false, message: 'Запись для отмены не найдена (устарела).' };
+  const targetFile = rec.storeFile || STATE_FILE;
+  const store = loadStore(targetFile);
+  const tr = store.tracker;
+
+  if (rec.taskIds.length) {
+    const set = new Set(rec.taskIds);
+    tr.tasks = (tr.tasks || []).filter((t) => !set.has(t.id));
+  }
+  if (rec.chargeIds.length) {
+    const set = new Set(rec.chargeIds);
+    tr.charges = (tr.charges || []).filter((c) => !set.has(c.id));
+  }
+  if (rec.gratIds.length) {
+    const set = new Set(rec.gratIds);
+    tr.gratitude = (tr.gratitude || []).filter((g) => !set.has(g.id));
+  }
+  if (rec.creativeIds.length) {
+    const set = new Set(rec.creativeIds);
+    tr.creative = (tr.creative || []).filter((c) => !set.has(c.id));
+  }
+  rec.trackedEntries.forEach(({ thoughtId, entryId }) => {
+    const th = (tr.thoughts || []).find((x) => x.id === thoughtId);
+    if (th && Array.isArray(th.entries)) th.entries = th.entries.filter((e) => e.id !== entryId);
+  });
+  rec.doneTaskIds.forEach((tid) => {
+    const t = (tr.tasks || []).find((x) => x.id === tid);
+    if (t) { t.done = false; t.doneDate = null; }
+    tr.events = (tr.events || []).filter((e) => !String(e.ref || '').startsWith(`t:${tid}`));
+  });
+  rec.doneHabits.forEach(({ habitId, date }) => {
+    const h = (tr.habits || []).find((x) => x.id === habitId);
+    if (h && h.log) delete h.log[date];
+    tr.events = (tr.events || []).filter((e) => e.ref !== `h:${habitId}:${date}`);
+  });
+  if (rec.moodChanged) {
+    if (rec.prevMood === undefined) delete tr.moods[rec.date];
+    else tr.moods[rec.date] = rec.prevMood;
+  }
+
+  saveStore(store, targetFile);
+  UNDO_LOG.delete(undoId);
+  return { ok: true, message: 'Отменено — все записи этого сообщения убраны.' };
+}
+
+/* ---------------- разбор заметки (/api/capture) ---------------- */
+function ensureObservationsThought(tr) {
+  if (!Array.isArray(tr.thoughts)) tr.thoughts = [];
+  let obs = tr.thoughts.find((t) => t.id === 'th-observations' || t.text.toLowerCase() === 'наблюдения');
+  if (!obs) {
+    obs = {
+      id: 'th-observations',
+      text: 'Наблюдения',
+      hint: 'личные наблюдения и мысли о себе, которые не подходят в другие графы',
+      keys: [],
+      entries: [],
+      createdAt: todayK(),
+    };
+    tr.thoughts.push(obs);
+  }
+  return obs;
+}
+
+async function captureText(text, source = 'api', storeFile = STATE_FILE) {
+  const clean = String(text || '').trim();
+  if (!clean) throw new Error('empty text');
+
+  const store = loadStore(storeFile);
+  const tr = store.tracker;
+  const d = todayK();
+  const spheres = (tr.spheres || []).filter((s) => !s.archived).map((s) => ({ id: s.id, name: s.name }));
+  const fields = (tr.fields || []).map((f) => ({ id: f.id, name: f.name }));
+  const tracked = (tr.thoughts || []).map((th) => ({ id: th.id, name: th.text, hint: th.hint || '' }));
+  const habits = (tr.habits || []).filter((h) => !h.archived).map((h) => ({ id: h.id, name: h.name }));
+  const activeTasks = (tr.tasks || [])
+    .filter((t) => !t.done && !t.archivedAt)
+    .slice(0, 25)
+    .map((t) => ({ id: t.id, text: t.text }));
+
+  const sphereName = (id) => spheres.find((s) => s.id === id)?.name || '—';
+  const fieldName = (id) => fields.find((f) => f.id === id)?.name || id;
+
+  const system = `Ты бережный, точный ассистент приложения ASTROSAND.
+Пользователь присылает короткую мысль, отчёт о дне или голосовую расшифровку на русском.
+Разложи её строго в JSON без лишнего текста:
+{
+  "tasks": [{"text": "кратко до 100 симв", "sphereIds": ["id"], "fieldId": "today|later|someday"}],
+  "doneTaskIds": ["id активной задачи, о выполнении которой сообщил пользователь"],
+  "doneHabitIds": ["id привычки, которую пользователь выполнил сегодня"],
+  "charges": ["что зарядило / порадовало"],
+  "gratitude": ["благодарность себе или за момент"],
+  "creative": [{"text": "идея или попытка", "value": "что ценного или пусто"}],
+  "trackedHits": [{"thoughtId": "id графы", "text": "короткая суть мысли для этой графы"}],
+  "observations": ["личное наблюдение о себе, если ни одна графа из tracked не подошла"],
+  "mood": null | 0 | 1 | 2 | 3,
+  "reply": "одно короткое спокойное подтверждение по-русски без инфоцыганства"
+}
+Правила:
+- mood: 0=ужас, 1=чуть плохо, 2=чуть хорошо, 3=очень хорошо, null=не упомянуто.
+- Не придумывай лишнего: если просто приветствие/шум — оставь все массивы пустыми и mood=null.
+- Если пользователь упомянул, что уже сделал какую-то привычку или задачу из списков ниже — добавь её id в doneHabitIds / doneTaskIds (не дублируй в tasks).
+- Если наблюдение подходит под графу из tracked — клади в trackedHits (не дублируй в observations). Если не подходит ни под одну графу, но это важное наблюдение о себе — клади в observations.
+- Доступные сферы: ${JSON.stringify(spheres)}
+- Доступные поля задач: ${JSON.stringify(fields)}
+- Активные привычки: ${JSON.stringify(habits)}
+- Активные задачи: ${JSON.stringify(activeTasks)}
+- Пользовательские графы отслеживания (tracked): ${JSON.stringify(tracked)}`;
+
+  let parsed;
+  try {
+    const out = await callNanoGPT({ model: FAST_MODEL, system, user: clean, temperature: 0.2, maxTokens: 800 });
+    parsed = extractJson(out);
+  } catch (e) {
+    console.warn('[capture] AI fallback:', e.message);
+    const sp0 = spheres[0]?.id || null;
+    parsed = {
+      tasks: [{ text: clean.slice(0, 120), sphereIds: sp0 ? [sp0] : [], fieldId: 'today' }],
+      doneTaskIds: [],
+      doneHabitIds: [],
+      charges: [],
+      gratitude: [],
+      creative: [],
+      trackedHits: [],
+      observations: [],
+      mood: null,
+      reply: 'Сохранил в «Сегодня» (ИИ временно недоступен).',
+    };
+  }
+
+  const sheetId = tr.curSheet || tr.sheets?.[0]?.id || 'sh-main';
+  const validSpheres = new Set(spheres.map((s) => s.id));
+  const validFields = new Set(fields.map((f) => f.id));
+
+  const undoId = uid();
+  const undoRec = {
+    storeFile,
+    date: d,
+    taskIds: [],
+    chargeIds: [],
+    gratIds: [],
+    creativeIds: [],
+    trackedEntries: [],
+    doneTaskIds: [],
+    doneHabits: [],
+    moodChanged: false,
+    prevMood: tr.moods?.[d],
+  };
+  const receiptLines = [];
+
+  /* Новые задачи */
+  (Array.isArray(parsed.tasks) ? parsed.tasks : []).forEach((it) => {
+    const tx = String(it?.text || '').trim().slice(0, 120);
+    if (!tx) return;
+    const sids = (Array.isArray(it.sphereIds) ? it.sphereIds : []).filter((id) => validSpheres.has(id));
+    if (!sids.length && spheres[0]) sids.push(spheres[0].id);
+    const fid = validFields.has(it.fieldId) ? it.fieldId : (validFields.has('today') ? 'today' : fields[0]?.id || 'later');
+    const id = uid();
+    tr.tasks.push({
+      id,
+      text: tx,
+      sphereId: sids[0] || null,
+      sphereIds: sids,
+      sheetId,
+      fieldId: fid,
+      done: false,
+      doneDate: null,
+      hidden: false,
+      pos: tr.tasks.length * 10,
+      habitId: null,
+      archivedAt: null,
+      subs: [],
+      date: fid === 'today' ? d : null,
+      time: null,
+      remind: false,
+      remindAt: null,
+      remindedFor: null,
+      projectId: null,
+      stageId: null,
+      source,
+    });
+    undoRec.taskIds.push(id);
+    receiptLines.push(`• Задачи (${sids.map(sphereName).join(', ')} · ${fieldName(fid)}): ${tx}`);
+  });
+
+  /* Выполненные задачи */
+  (Array.isArray(parsed.doneTaskIds) ? parsed.doneTaskIds : []).forEach((tid) => {
+    const t = (tr.tasks || []).find((x) => x.id === tid && !x.done && !x.archivedAt);
+    if (!t) return;
+    t.done = true;
+    t.doneDate = d;
+    const sids = Array.isArray(t.sphereIds) && t.sphereIds.length ? t.sphereIds : (t.sphereId ? [t.sphereId] : []);
+    sids.forEach((sid) => {
+      const ref = `t:${t.id}:${sid}`;
+      if (!tr.events.some((e) => e.ref === ref)) {
+        tr.events.push({ id: uid(), date: d, sphereId: sid, kind: 'task', ref });
+      }
+    });
+    undoRec.doneTaskIds.push(t.id);
+    receiptLines.push(`• Выполнено дело (+1): ${t.text}`);
+  });
+
+  /* Выполненные привычки */
+  (Array.isArray(parsed.doneHabitIds) ? parsed.doneHabitIds : []).forEach((hid) => {
+    const h = (tr.habits || []).find((x) => x.id === hid && !x.archived);
+    if (!h) return;
+    if (!h.log) h.log = {};
+    if (h.log[d] === 1) return;
+    h.log[d] = 1;
+    const ref = `h:${h.id}:${d}`;
+    if (h.sphereId && !tr.events.some((e) => e.ref === ref)) {
+      tr.events.push({ id: uid(), date: d, sphereId: h.sphereId, kind: 'habit', ref });
+    }
+    undoRec.doneHabits.push({ habitId: h.id, date: d });
+    receiptLines.push(`• Привычка (+1 · ${sphereName(h.sphereId)}): ${h.name}`);
+  });
+
+  /* Заряжает */
+  (Array.isArray(parsed.charges) ? parsed.charges : []).forEach((c) => {
+    const tx = String(c || '').trim().slice(0, 240);
+    if (!tx) return;
+    const id = uid();
+    tr.charges.push({ id, date: d, text: tx });
+    undoRec.chargeIds.push(id);
+    receiptLines.push(`• Заряжает: ${tx}`);
+  });
+
+  /* Благодарности */
+  (Array.isArray(parsed.gratitude) ? parsed.gratitude : []).forEach((g) => {
+    const tx = String(g || '').trim().slice(0, 160);
+    if (!tx) return;
+    const id = uid();
+    tr.gratitude.push({ id, date: d, text: tx });
+    undoRec.gratIds.push(id);
+    receiptLines.push(`• Благодарность: ${tx}`);
+  });
+
+  /* Творчество */
+  (Array.isArray(parsed.creative) ? parsed.creative : []).forEach((c) => {
+    const tx = String(c?.text || '').trim().slice(0, 200);
+    if (!tx) return;
+    const id = uid();
+    tr.creative.push({ id, date: d, text: tx, value: String(c?.value || '').trim().slice(0, 200) });
+    undoRec.creativeIds.push(id);
+    receiptLines.push(`• Творчество: ${tx}`);
+  });
+
+  /* Пользовательские графы отслеживания */
+  (Array.isArray(parsed.trackedHits) ? parsed.trackedHits : []).forEach((hit) => {
+    const th = (tr.thoughts || []).find((x) => x.id === hit?.thoughtId);
+    const tx = String(hit?.text || '').trim().slice(0, 240);
+    if (!th || !tx) return;
+    if (!Array.isArray(th.entries)) th.entries = [];
+    const entryId = uid();
+    th.entries.push({ id: entryId, date: d, text: tx, source: 'ai' });
+    undoRec.trackedEntries.push({ thoughtId: th.id, entryId });
+    receiptLines.push(`• Графа «${th.text}»: ${tx}`);
+  });
+
+  /* Страховочная графа «Наблюдения» (если не подошла ни одна графа) */
+  (Array.isArray(parsed.observations) ? parsed.observations : []).forEach((ob) => {
+    const tx = String(ob || '').trim().slice(0, 240);
+    if (!tx) return;
+    const obsTh = ensureObservationsThought(tr);
+    const entryId = uid();
+    obsTh.entries.push({ id: entryId, date: d, text: tx, source: 'ai' });
+    undoRec.trackedEntries.push({ thoughtId: obsTh.id, entryId });
+    receiptLines.push(`• Графа «${obsTh.text}»: ${tx}`);
+  });
+
+  /* Самочувствие */
+  if ([0, 1, 2, 3].includes(parsed.mood)) {
+    if (!tr.moods || typeof tr.moods !== 'object') tr.moods = {};
+    tr.moods[d] = parsed.mood;
+    undoRec.moodChanged = true;
+    receiptLines.push(`• Самочувствие: ${MLAB[parsed.mood]}`);
+  }
+
+  const hasChanges = receiptLines.length > 0;
+  if (hasChanges) {
+    saveStore(store, storeFile);
+    UNDO_LOG.set(undoId, undoRec);
+    if (UNDO_LOG.size > 50) {
+      const firstKey = UNDO_LOG.keys().next().value;
+      UNDO_LOG.delete(firstKey);
+    }
+  }
+
+  const head = String(parsed.reply || '').trim() || (hasChanges ? 'Записал.' : 'Принял.');
+  const fullReply = hasChanges ? `${head}\n\n${receiptLines.join('\n')}` : head;
+
+  return {
+    ok: true,
+    undoId: hasChanges ? undoId : null,
+    receipt: receiptLines,
+    reply: fullReply,
+  };
+}
+
+/* ---------------- генерация итога месяца (/api/summary) ---------------- */
+async function generateSummary(monthKey, formatHint, storeFile = STATE_FILE) {
+  const store = loadStore(storeFile);
+  const tr = store.tracker;
+  const now = localNow();
+  const [yy, mm] = monthKey
+    ? monthKey.split('-').map(Number)
+    : [now.getUTCFullYear(), now.getUTCMonth() + 1];
+
+  const evs = (tr.events || []).filter((e) => {
+    const [y, m] = String(e.date || '').split('-').map(Number);
+    return y === yy && m === mm;
+  });
+  const bySphere = {};
+  evs.forEach((e) => {
+    const sp = (tr.spheres || []).find((s) => s.id === e.sphereId);
+    const name = sp ? sp.name : 'Архив';
+    bySphere[name] = (bySphere[name] || 0) + 1;
+  });
+  const charges = (tr.charges || []).filter((c) => c.date?.startsWith(`${yy}-${pad(mm)}`)).map((c) => c.text);
+  const grat = (tr.gratitude || []).filter((c) => c.date?.startsWith(`${yy}-${pad(mm)}`)).map((c) => c.text);
+  const prevFormats = (tr.summaries || []).slice(-2).map((s) => s.ai?.format).filter(Boolean);
+
+  const formats = ['magazine', 'letter', 'contrast', 'moments', 'interview', 'quiet'];
+  const chosenFormat = formatHint && formats.includes(formatHint)
+    ? formatHint
+    : formats.find((f) => !prevFormats.includes(f)) || formats[Math.abs(yy * 12 + mm) % formats.length];
+
+  const system = `Ты редактор личного спокойного журнала ASTROSAND.
+Без инфоцыганства, без нравоучений, коротко и тепло, на «ты».
+Выбранный формат: "${chosenFormat}". Не повторяй формулировки прошлых выпусков: ${JSON.stringify(prevFormats)}.
+Верни строго JSON:
+{
+  "format": "${chosenFormat}",
+  "subtitle": "2-4 слова КАПСОМ, как название главы",
+  "blocks": [
+    {"type": "headline", "title": "заголовок", "tag": "подпись", "big": "главная фраза", "p2": "абзац 2", "p3": "абзац 3"},
+    {"type": "question", "text": "один честный вопрос на следующий месяц"}
+  ]
+}`;
+
+  const user = JSON.stringify({
+    month: `${yy}-${pad(mm)}`,
+    totalEvents: evs.length,
+    bySphere,
+    charges: charges.slice(0, 12),
+    gratitude: grat.slice(0, 12),
+  });
+
+  const out = await callNanoGPT({ model: SUMMARY_MODEL, system, user, temperature: 0.75, maxTokens: 900 });
+  const ai = extractJson(out);
+  return { ok: true, month: `${yy}-${pad(mm)}`, ai };
+}
+
+/* ---------------- Telegram Bot + вечерний чек-ин в 23:00 ---------------- */
+function tgPostViaHttpProxy(proxyUrlStr, targetPath, jsonBody) {
+  return new Promise((resolve, reject) => {
+    const p = new URL(proxyUrlStr);
+    const headers = { Host: 'api.telegram.org:443' };
+    if (p.username || p.password) {
+      const auth = Buffer.from(`${decodeURIComponent(p.username)}:${decodeURIComponent(p.password)}`).toString('base64');
+      headers['Proxy-Authorization'] = `Basic ${auth}`;
+    }
+    const connectReq = http.request({
+      host: p.hostname,
+      port: Number(p.port || 80),
+      method: 'CONNECT',
+      path: 'api.telegram.org:443',
+      headers,
+      timeout: 20000,
+    });
+    connectReq.on('connect', (res, socket) => {
+      if (res.statusCode !== 200) {
+        socket.destroy();
+        return reject(new Error(`Proxy CONNECT failed: HTTP ${res.statusCode}`));
+      }
+      const payload = Buffer.from(jsonBody, 'utf8');
+      const tlsSocket = tls.connect({ socket, servername: 'api.telegram.org' });
+      const req = https.request({
+        hostname: 'api.telegram.org',
+        path: targetPath,
+        method: 'POST',
+        createConnection: () => tlsSocket,
+        headers: {
+          'Content-Type': 'application/json',
+          'Content-Length': payload.length,
+        },
+        timeout: 45000,
+      }, (resp) => {
+        const chunks = [];
+        resp.on('data', (c) => chunks.push(c));
+        resp.on('end', () => {
+          tlsSocket.destroy();
+          try {
+            resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+          } catch (e) {
+            reject(e);
+          }
+        });
+      });
+      req.on('timeout', () => { req.destroy(new Error('Telegram request timeout')); });
+      req.on('error', (err) => { tlsSocket.destroy(); socket.destroy(); reject(err); });
+      req.end(payload);
+    });
+    connectReq.on('timeout', () => { connectReq.destroy(new Error('Proxy CONNECT timeout')); });
+    connectReq.on('error', reject);
+    connectReq.end();
+  });
+}
+
+async function tgCall(method, body) {
+  if (!TELEGRAM_BOT_TOKEN) return null;
+  const payload = JSON.stringify(body);
+  if (TELEGRAM_PROXY) {
+    return tgPostViaHttpProxy(TELEGRAM_PROXY, `/bot${TELEGRAM_BOT_TOKEN}/${method}`, payload);
+  }
+  const res = await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/${method}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: payload,
+  });
+  return res.json();
+}
+
+async function sendEveningCheckin(chatId) {
+  await tgCall('sendMessage', {
+    chat_id: chatId,
+    text: 'Как прошёл твой день? Отметь самочувствие — а потом можешь просто написать пару слов о том, что сегодня сделал и что чувствовал.',
+    reply_markup: {
+      inline_keyboard: [
+        [
+          { text: '1 · Ужас', callback_data: 'mood:0' },
+          { text: '2 · Чуть плохо', callback_data: 'mood:1' },
+        ],
+        [
+          { text: '3 · Чуть хорошо', callback_data: 'mood:2' },
+          { text: '4 · Очень хорошо', callback_data: 'mood:3' },
+        ],
+      ],
+    },
+  });
+}
+
+function safeStrEq(a, b) {
+  const ha = crypto.createHash('sha256').update(String(a)).digest();
+  const hb = crypto.createHash('sha256').update(String(b)).digest();
+  return crypto.timingSafeEqual(ha, hb);
+}
+
+function getTgRole(userId, store) {
+  if (!userId) return null;
+  if (ALLOWED_TG_IDS.size && ALLOWED_TG_IDS.has(userId)) return 'owner';
+  const authed = Array.isArray(store?.meta?.authedTgIds) ? store.meta.authedTgIds : [];
+  if (BOT_PASSWORD && authed.includes(userId)) return 'owner';
+  const demos = Array.isArray(store?.meta?.demoTgIds) ? store.meta.demoTgIds : [];
+  if (DEMO_PASSWORD && demos.includes(userId)) return 'demo';
+  if (!ALLOWED_TG_IDS.size && !BOT_PASSWORD) return 'owner';
+  return null;
+}
+
+async function handleTelegramUpdate(update) {
+  /* Обработка нажатий inline-кнопок (самочувствие / отмена) */
+  if (update?.callback_query) {
+    const cq = update.callback_query;
+    const chatId = cq.message?.chat?.id;
+    const userId = String(cq.from?.id || '');
+    const stCheck = loadStore(STATE_FILE);
+    const role = getTgRole(userId, stCheck);
+    if (!role) {
+      await tgCall('answerCallbackQuery', { callback_query_id: cq.id, text: BOT_PASSWORD ? 'Сначала введите пароль в чате' : 'Нет доступа' });
+      return;
+    }
+    const targetFile = role === 'demo' ? DEMO_STATE_FILE : STATE_FILE;
+    const data = String(cq.data || '');
+    if (data.startsWith('mood:')) {
+      const lv = Number(data.slice(5));
+      if ([0, 1, 2, 3].includes(lv)) {
+        const store = loadStore(targetFile);
+        const d = todayK();
+        if (!store.tracker.moods) store.tracker.moods = {};
+        store.tracker.moods[d] = lv;
+        if (role === 'owner') store.meta.lastCheckinDate = d;
+        saveStore(store, targetFile);
+        await tgCall('answerCallbackQuery', { callback_query_id: cq.id, text: `Отмечено: ${MLAB[lv]}` });
+        if (chatId) {
+          await tgCall('sendMessage', {
+            chat_id: chatId,
+            text: `${role === 'demo' ? '🧪 [ДЕМО] ' : ''}Самочувствие за сегодня: ${MLAB[lv]}.\n\nЕсли хочешь — напиши пару слов: что сегодня сделал, что зарядило или какие мысли были.`,
+          });
+        }
+      }
+      return;
+    }
+    if (data.startsWith('undo:')) {
+      const uidKey = data.slice(5);
+      const r = undoCapture(uidKey);
+      await tgCall('answerCallbackQuery', { callback_query_id: cq.id, text: r.ok ? 'Отменено' : 'Уже неактуально' });
+      if (chatId) await tgCall('sendMessage', { chat_id: chatId, text: r.message });
+      return;
+    }
+    await tgCall('answerCallbackQuery', { callback_query_id: cq.id });
+    return;
+  }
+
+  const msg = update?.message;
+  if (!msg || !msg.chat) return;
+  const chatId = msg.chat.id;
+  const userId = String(msg.from?.id || '');
+  const text = String(msg.text || '').trim();
+
+  const st0 = loadStore(STATE_FILE);
+  let role = getTgRole(userId, st0);
+
+  /* Ввод пароля владельца (работает и для выхода из демо-режима) */
+  if (role !== 'owner' && BOT_PASSWORD && text && safeStrEq(text, BOT_PASSWORD)) {
+    if (!Array.isArray(st0.meta.authedTgIds)) st0.meta.authedTgIds = [];
+    if (!st0.meta.authedTgIds.includes(userId)) st0.meta.authedTgIds.push(userId);
+    if (Array.isArray(st0.meta.demoTgIds)) st0.meta.demoTgIds = st0.meta.demoTgIds.filter((x) => x !== userId);
+    st0.meta.lastChatId = chatId;
+    saveStore(st0, STATE_FILE);
+    await tgCall('deleteMessage', { chat_id: chatId, message_id: msg.message_id }).catch(() => {});
+    await tgCall('sendMessage', {
+      chat_id: chatId,
+      text: '🔓 Доступ владельца открыт. Сообщение с паролем удалено.\n\nПросто пиши или диктуй мысли, дела и настроение — я разложу их по графам.',
+    });
+    return;
+  }
+
+  /* Ввод демо-пароля (например 0101) — изолированные учебные данные */
+  if (!role && DEMO_PASSWORD && text && safeStrEq(text, DEMO_PASSWORD)) {
+    if (!Array.isArray(st0.meta.demoTgIds)) st0.meta.demoTgIds = [];
+    if (!st0.meta.demoTgIds.includes(userId)) st0.meta.demoTgIds.push(userId);
+    saveStore(st0, STATE_FILE);
+    loadStore(DEMO_STATE_FILE);
+    await tgCall('deleteMessage', { chat_id: chatId, message_id: msg.message_id }).catch(() => {});
+    const replyMarkup = WEBAPP_URL
+      ? { inline_keyboard: [[{ text: 'Открыть ASTROSAND', web_app: { url: WEBAPP_URL } }]] }
+      : undefined;
+    await tgCall('sendMessage', {
+      chat_id: chatId,
+      text: '🧪 Демо-режим ASTROSAND открыт!\n\nЗдесь загружены тестовые дела, привычки и графы — можешь спокойно попробовать:\n/today — тестовый список на сегодня\n/checkin — отметить самочувствие\n/summary — демо-итог месяца от ИИ\n\nИли просто напиши любую мысль / задачу — ИИ разложит её и покажет, куда положил.',
+      reply_markup: replyMarkup,
+    });
+    return;
+  }
+
+  if (!role) {
+    await tgCall('sendMessage', {
+      chat_id: chatId,
+      text: BOT_PASSWORD
+        ? '🔒 Личный бот ASTROSAND. Введите пароль доступа (или 0101 для демо-режима):'
+        : 'Этот бот личный.',
+    });
+    return;
+  }
+
+  const targetFile = role === 'demo' ? DEMO_STATE_FILE : STATE_FILE;
+  const demoPrefix = role === 'demo' ? '🧪 [ДЕМО] ' : '';
+
+  /* Запоминаем chatId только для владельца (вечерний чек-ин в 23:00) */
+  if (role === 'owner' && st0.meta.lastChatId !== chatId) {
+    st0.meta.lastChatId = chatId;
+    saveStore(st0, STATE_FILE);
+  }
+
+  if (!text) {
+    await tgCall('sendMessage', { chat_id: chatId, text: 'Пока принимаю текст (диктовка с клавиатуры iPhone уже работает).' });
+    return;
+  }
+
+  if (text === '/start' || text === '/help') {
+    const replyMarkup = WEBAPP_URL
+      ? { inline_keyboard: [[{ text: 'Открыть ASTROSAND', web_app: { url: WEBAPP_URL } }]] }
+      : undefined;
+    await tgCall('sendMessage', {
+      chat_id: chatId,
+      text: `${demoPrefix}Привет. Просто пиши или диктуй сюда мысли, дела и настроение — я разложу их по графам и покажу, куда что положил.\n\nКоманды:\n/today — что на сегодня\n/checkin — вечерний чек-ин прямо сейчас\n/summary — итог месяца от ИИ`,
+      reply_markup: replyMarkup,
+    });
+    return;
+  }
+
+  if (text === '/checkin') {
+    await sendEveningCheckin(chatId);
+    return;
+  }
+
+  if (text === '/today') {
+    const store = loadStore(targetFile);
+    const d = todayK();
+    const tasks = (store.tracker.tasks || []).filter((t) => !t.done && !t.archivedAt && (t.fieldId === 'today' || t.date === d));
+    const reply = tasks.length
+      ? `${demoPrefix}На сегодня:\n` + tasks.map((t) => `• ${t.text}`).join('\n')
+      : `${demoPrefix}На сегодня пока пусто.`;
+    await tgCall('sendMessage', { chat_id: chatId, text: reply });
+    return;
+  }
+
+  if (text === '/summary') {
+    await tgCall('sendChatAction', { chat_id: chatId, action: 'typing' });
+    try {
+      const { ai } = await generateSummary(undefined, undefined, targetFile);
+      const head = ai.blocks?.find((b) => b.type === 'headline');
+      const q = ai.blocks?.find((b) => b.type === 'question');
+      const out = [
+        `${demoPrefix}${ai.subtitle ? `*${ai.subtitle}*` : 'Итог месяца'}`,
+        head?.big,
+        head?.p2,
+        head?.p3,
+        q?.text ? `\nВопрос: ${q.text}` : '',
+      ].filter(Boolean).join('\n\n');
+      await tgCall('sendMessage', { chat_id: chatId, text: out, parse_mode: 'Markdown' });
+    } catch (e) {
+      await tgCall('sendMessage', { chat_id: chatId, text: `Не вышло собрать итог: ${e.message}` });
+    }
+    return;
+  }
+
+  await tgCall('sendChatAction', { chat_id: chatId, action: 'typing' });
+  const r = await captureText(text, 'telegram', targetFile);
+  const replyMarkup = r.undoId
+    ? { inline_keyboard: [[{ text: '↩ Отменить это сохранение', callback_data: `undo:${r.undoId}` }]] }
+    : undefined;
+  await tgCall('sendMessage', { chat_id: chatId, text: `${demoPrefix}${r.reply}`, reply_markup: replyMarkup });
+}
+
+function startEveningScheduler() {
+  if (!TELEGRAM_BOT_TOKEN || CHECKIN_HOUR < 0) return;
+  setInterval(async () => {
+    try {
+      const now = localNow();
+      if (now.getUTCHours() !== CHECKIN_HOUR) return;
+      const store = loadStore();
+      const d = todayK();
+      const chatId = store.meta?.lastChatId;
+      if (!chatId) return;
+      if (store.meta.lastCheckinDate === d) return;
+      if (store.tracker.moods && store.tracker.moods[d] !== undefined) {
+        store.meta.lastCheckinDate = d;
+        saveStore(store);
+        return;
+      }
+      store.meta.lastCheckinDate = d;
+      saveStore(store);
+      await sendEveningCheckin(chatId);
+    } catch (e) {
+      console.warn('[checkin] error:', e.message);
+    }
+  }, 60_000);
+}
+
+let pollingOffset = 0;
+async function startTelegramBot() {
+  if (!TELEGRAM_BOT_TOKEN) {
+    console.log('[tg] TELEGRAM_BOT_TOKEN not set — bot disabled.');
+    return;
+  }
+  startEveningScheduler();
+  if (WEBAPP_URL) {
+    await tgCall('setChatMenuButton', {
+      menu_button: { type: 'web_app', text: 'ASTROSAND', web_app: { url: WEBAPP_URL } },
+    }).catch(() => {});
+  }
+  if (PUBLIC_URL) {
+    const hookUrl = `${PUBLIC_URL}/telegram/webhook`;
+    const body = { url: hookUrl };
+    if (WEBHOOK_SECRET) body.secret_token = WEBHOOK_SECRET;
+    const res = await tgCall('setWebhook', body);
+    console.log('[tg] webhook set:', hookUrl, res?.ok ? 'OK' : res);
+    return;
+  }
+  await tgCall('deleteWebhook', { drop_pending_updates: false });
+  console.log('[tg] starting long polling...' + (TELEGRAM_PROXY ? ' (via HTTP proxy)' : ''));
+  const tick = async () => {
+    try {
+      const res = await tgCall('getUpdates', { offset: pollingOffset, timeout: 25 });
+      if (res?.ok && Array.isArray(res.result)) {
+        for (const u of res.result) {
+          pollingOffset = Math.max(pollingOffset, u.update_id + 1);
+          await handleTelegramUpdate(u);
+        }
+      }
+    } catch (e) {
+      console.warn('[tg] poll error:', e.message);
+    }
+    setTimeout(tick, 500);
+  };
+  tick();
+}
+
+/* ---------------- HTTP сервер ---------------- */
+function readBody(req, limit = 5_000_000) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > limit) { reject(new Error('payload too large')); req.destroy(); return; }
+      chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
+function sendJson(res, status, data) {
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+  });
+  res.end(JSON.stringify(data));
+}
+
+const server = http.createServer(async (req, res) => {
+  const urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
+
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Api-Token');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, PUT, POST, OPTIONS');
+  if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
+
+  try {
+    if (urlPath === '/health') {
+      return sendJson(res, 200, { ok: true, ai: !!NANOGPT_API_KEY, bot: !!TELEGRAM_BOT_TOKEN });
+    }
+
+    if (urlPath === '/telegram/webhook' && req.method === 'POST') {
+      if (WEBHOOK_SECRET && !safeEq(req.headers['x-telegram-bot-api-secret-token'], WEBHOOK_SECRET)) {
+        res.writeHead(403); res.end('forbidden'); return;
+      }
+      const raw = await readBody(req);
+      const update = JSON.parse(raw || '{}');
+      res.writeHead(200); res.end('ok');
+      handleTelegramUpdate(update).catch((e) => console.error('[tg] handler error:', e));
+      return;
+    }
+
+    if (urlPath.startsWith('/api/')) {
+      if (!verifyApiAuth(req)) {
+        return sendJson(res, 401, { ok: false, error: 'unauthorized' });
+      }
+      if (urlPath === '/api/state' && req.method === 'GET') {
+        return sendJson(res, 200, loadStore());
+      }
+      if (urlPath === '/api/state' && req.method === 'PUT') {
+        const body = JSON.parse((await readBody(req)) || '{}');
+        if (!body.tracker || !Array.isArray(body.tracker.spheres)) {
+          return sendJson(res, 400, { ok: false, error: 'invalid state' });
+        }
+        const prev = loadStore();
+        saveStore({
+          tracker: body.tracker,
+          brainstorm: body.brainstorm || prev.brainstorm,
+          meta: prev.meta,
+        });
+        return sendJson(res, 200, { ok: true, updatedAt: new Date().toISOString() });
+      }
+      if (urlPath === '/api/capture' && req.method === 'POST') {
+        const body = JSON.parse((await readBody(req)) || '{}');
+        const result = await captureText(body.text, body.source || 'shortcut');
+        return sendJson(res, 200, result);
+      }
+      if (urlPath === '/api/undo' && req.method === 'POST') {
+        const body = JSON.parse((await readBody(req)) || '{}');
+        return sendJson(res, 200, undoCapture(body.undoId));
+      }
+      if (urlPath === '/api/summary' && req.method === 'POST') {
+        const body = JSON.parse((await readBody(req)) || '{}');
+        const result = await generateSummary(body.month, body.format);
+        return sendJson(res, 200, result);
+      }
+      return sendJson(res, 404, { ok: false, error: 'not found' });
+    }
+
+    /* Строгий белый список статики: отдаём ТОЛЬКО index.html, /assets/* и /brainstorm-app/* */
+    const reqRel = urlPath === '/' ? '/index.html' : urlPath;
+    const allowedStatic =
+      reqRel === '/index.html' ||
+      reqRel.startsWith('/assets/') ||
+      reqRel === '/brainstorm-app' ||
+      reqRel.startsWith('/brainstorm-app/');
+    if (!allowedStatic) { res.writeHead(404); res.end('not found'); return; }
+
+    let file = path.resolve(ROOT_DIR, '.' + reqRel);
+    const inRoot = file === path.join(ROOT_DIR, 'index.html') ||
+      file.startsWith(path.join(ROOT_DIR, 'assets') + path.sep) ||
+      file === path.join(ROOT_DIR, 'brainstorm-app') ||
+      file.startsWith(path.join(ROOT_DIR, 'brainstorm-app') + path.sep);
+    if (!inRoot) { res.writeHead(403); res.end('forbidden'); return; }
+    try {
+      if (fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');
+    } catch { /* 404 ниже */ }
+    fs.readFile(file, (err, data) => {
+      if (err) { res.writeHead(404); res.end('not found'); return; }
+      res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
+      res.end(data);
+    });
+  } catch (e) {
+    console.error('[http] error:', e);
+    sendJson(res, 500, { ok: false, error: e.message });
+  }
+});
+
+server.listen(PORT, () => {
+  console.log(`ASTROSAND backend listening on :${PORT} (data: ${DATA_DIR})`);
+  startTelegramBot().catch((e) => console.error('[tg] init failed:', e));
+});
