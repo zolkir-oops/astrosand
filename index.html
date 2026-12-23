@@ -630,6 +630,30 @@ input[type=text],input[type=number],input[type=date],input[type=time],textarea,s
 .krow .kv{color:var(--tx);font-size:11.5px;text-align:right}
 
 #splash{position:fixed;inset:0;z-index:999;background:#000;display:block;pointer-events:auto;touch-action:none}
+#tourIntro{position:fixed;inset:0;z-index:220;background:#000;display:flex;flex-direction:column;justify-content:space-between;align-items:center;padding:calc(16px + var(--st)) 18px calc(24px + var(--sb));overflow:hidden;animation:astFade .35s ease}
+#tourIntro canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.ti-top{position:relative;z-index:2;width:100%;max-width:406px;display:flex;align-items:center;justify-content:space-between}
+.ti-brand{font-family:"Chakra Petch",sans-serif;font-weight:600;font-size:11px;letter-spacing:.22em;color:rgba(255,255,255,.72)}
+.ti-skip{border:1px solid var(--ln);border-radius:999px;padding:6px 12px;font-size:9.5px;color:var(--mt);background:rgba(0,0,0,.5);letter-spacing:.08em}
+.ti-card{position:relative;z-index:2;width:100%;max-width:406px;background:rgba(7,10,12,.86);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.16);border-radius:20px;padding:20px 18px 16px;text-align:left;box-shadow:0 20px 50px rgba(0,0,0,.8)}
+.ti-step{font-size:9px;letter-spacing:.16em;color:var(--mt);margin-bottom:8px}
+.ti-title{font-family:"Chakra Petch",sans-serif;font-weight:600;font-size:18px;letter-spacing:.06em;color:#fff;line-height:1.25;margin-bottom:10px}
+.ti-body{font-family:var(--text);font-size:13.5px;line-height:1.55;color:#cfd5d8;text-transform:none;letter-spacing:.01em;margin-bottom:16px}
+.ti-foot{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.ti-dots{display:flex;gap:6px;align-items:center}
+.ti-dots i{width:6px;height:6px;border-radius:50%;background:#30373b;transition:all .25s ease;display:block}
+.ti-dots i.on{width:18px;border-radius:999px;background:#fff}
+#tourPop{position:fixed;left:0;right:0;margin:0 auto;bottom:calc(86px + var(--sb));width:min(calc(100vw - 24px),406px);z-index:120;background:rgba(8,11,13,.95);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid rgba(255,255,255,.22);border-radius:18px;padding:15px 16px 14px;box-shadow:0 18px 48px rgba(0,0,0,.85);animation:astFade .22s ease}
+.tp-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px}
+.tp-tag{font-size:9px;letter-spacing:.15em;color:var(--mt)}
+.tp-x{border:0;background:transparent;color:var(--mt);padding:2px 6px;font-size:14px;line-height:1}
+.tp-title{font-family:"Chakra Petch",sans-serif;font-weight:600;font-size:15px;letter-spacing:.08em;color:#fff;margin-bottom:6px}
+.tp-body{font-family:var(--text);font-size:13px;line-height:1.5;color:#cdd4d7;text-transform:none;letter-spacing:.01em;margin-bottom:13px}
+.tp-foot{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.tp-btns{display:flex;gap:8px}
+.tp-btns button{padding:8px 13px;font-size:10px;border-radius:999px}
+nav button.tour-hi{color:#fff!important;position:relative}
+nav button.tour-hi::before{content:"";position:absolute;inset:8px 6px;border-radius:999px;border:1px solid rgba(255,255,255,.72);box-shadow:0 0 14px rgba(255,255,255,.45);pointer-events:none}
 #bgDust{position:fixed;top:0;bottom:0;left:50%;transform:translateX(-50%);width:min(100vw,430px);z-index:0;pointer-events:none;display:block}
 #app{position:relative;z-index:1}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}#splash,#bgDust{display:none!important}}
@@ -2260,8 +2284,9 @@ function settingsModal(){
     '<button class="full" id="stChar" style="border:1px solid var(--ln);margin-top:10px">ВЫБРАТЬ ПЕРСОНАЖА</button>'+
     '<label>Синхронизация с сервером / ботом</label>'+
     '<div class="setline"><input type="text" id="stSyncTok" maxlength="120" placeholder="API_TOKEN (если задан)" value="'+esc(getSyncToken())+'"><button id="stSyncSave">ОК</button></div>'+
-    '<label>Данные</label>'+
+    '<label>Данные и обучение</label>'+
     '<div class="colbtns">'+
+      '<button id="stTour">Пройти обучение по ASTROSAND</button>'+
       '<button id="stOnb">Пройти опросник заново</button>'+
       '<button id="stDemo">Загрузить демо-данные</button>'+
       '<button id="stExport">Экспорт данных</button>'+
@@ -2287,6 +2312,10 @@ function settingsModal(){
       S.charIndex=v;S.character=!!v;
       save();refresh();toast(v?'Персонаж выбран':'Персонаж убран');
     });
+  };
+  sheet.querySelector('#stTour').onclick=()=>{
+    close();
+    startTour(true);
   };
   sheet.querySelector('#stOnb').onclick=()=>{
     close();
@@ -2406,6 +2435,7 @@ function finishOb(){
   const bd={id:uid(),name:'Мои идеи',createdAt:todayK(),archivedAt:null};
   S.boards.push(bd);S.curBoard=bd.id;
   save();tab='spheres';refresh();window.scrollTo(0,0);
+  setTimeout(()=>startTour(false),350);
 }
 
 /* ================= экраны ================= */
@@ -5586,6 +5616,190 @@ function playSplash(){
   requestAnimationFrame(frame);
 }
 
+/* ================= интерактивное обучение (пролог с частицами + тур по вкладкам) ================= */
+const TOUR_KEY=KEY+':tourDone';
+const INTRO_SLIDES=[
+  {
+    tag:'01 · ГОЛОС И ИИ',
+    title:'ГОВОРИ, А НЕ ЗАПОЛНЯЙ ТАБЛИЦЫ',
+    body:'Просто диктуй или пиши боту в Telegram — задачи, привычки, настроение и случайные мысли. ИИ сам разложит всё по нужным полкам и покажет, куда что положил.',
+    mode:'flow',
+    btn:'Далее ›'
+  },
+  {
+    tag:'02 · ОБЪЕДИНЕНИЕ',
+    title:'ВСЁ СХОДИТСЯ В ОДНУ КАРТИНУ',
+    body:'Разрозненные дела, привычки, проекты и самочувствие объединяются в единую живую сферу баланса, созвездия привычек и выпуск Итогов месяца.',
+    mode:'merge',
+    btn:'Далее ›'
+  },
+  {
+    tag:'03 · ТВОИ ПРАВИЛА',
+    title:'ПОЛНЫЙ КОНТРОЛЬ БЕЗ ЛИШНЕГО',
+    body:'Настраивай свои графы для ИИ, фиксируй идеи на бесконечной доске Brainstorm и переключай масштаб: День, Месяц или 3 месяца.',
+    mode:'orbit',
+    btn:'Показать интерфейс ›'
+  }
+];
+const TOUR_STEPS=[
+  {tab:'spheres',title:'СФЕРЫ И КОЛЕСО',body:'Живая карта твоего баланса. Переключай День / Месяц / 3 месяца (выбор запомнится) и нажимай на любую сферу, чтобы открыть её цели и проекты.'},
+  {tab:'tasks',title:'ЗАДАЧИ',body:'Твой лист дел: «Сегодня», «Потом» и «Когда-нибудь». Перетаскивай задачи между колонками, добавляй подзадачи или просто надиктуй боту.'},
+  {tab:'habits',title:'ПРИВЫЧКИ И САМОЧУВСТВИЕ',body:'Созвездие привычек и волна настроения. Тап по привычке: сделано → наполовину → снято. В 23:00 бот сам спросит, как прошёл день.'},
+  {tab:'brain',title:'BRAINSTORM',body:'Бесконечная доска идей с папками и холстом. Рисуй схемы, собирай заметки и отправляй нужное прямо в задачи.'},
+  {tab:'summary',title:'ИТОГ МЕСЯЦА',body:'Живой выпуск итогов: главные узоры месяца, перекличка сфер и кнопка ↻ для нового взгляда на события.'},
+  {tab:'thoughts',title:'МЫСЛИ И ГРАФЫ ИИ',body:'Создай любую графу (например, «Негативные мысли» или «Заряжает») и задай инструкцию — ИИ сам будет складывать туда нужное.'}
+];
+function markTourDone(){try{localStorage.setItem(TOUR_KEY,'1')}catch(e){}}
+function clearTourUi(){
+  const a=document.getElementById('tourIntro');if(a)a.remove();
+  const b=document.getElementById('tourPop');if(b)b.remove();
+  document.querySelectorAll('#nav button.tour-hi').forEach(el=>el.classList.remove('tour-hi'));
+}
+function startTour(force){
+  if(!force){
+    if(!S||!S.onboarded)return;
+    try{if(localStorage.getItem(TOUR_KEY)==='1')return}catch(e){}
+  }
+  clearTourUi();
+  let slideIdx=0, rafId=0, alive=true;
+  const wrap=document.createElement('div');
+  wrap.id='tourIntro';
+  wrap.innerHTML=
+    '<canvas id="tourCv"></canvas>'+
+    '<div class="ti-top"><span class="ti-brand">ASTROSAND</span><button class="ti-skip" id="tiSkip">Пропустить</button></div>'+
+    '<div class="ti-card">'+
+      '<div class="ti-step" id="tiStep"></div>'+
+      '<div class="ti-title" id="tiTitle"></div>'+
+      '<div class="ti-body" id="tiBody"></div>'+
+      '<div class="ti-foot"><div class="ti-dots" id="tiDots"></div><button class="pri" id="tiNext" style="border-radius:999px;padding:10px 18px;font-size:10.5px"></button></div>'+
+    '</div>';
+  document.body.appendChild(wrap);
+
+  const cv=wrap.querySelector('#tourCv');
+  const dpr=Math.min(window.devicePixelRatio||1,2);
+  let w=window.innerWidth,h=window.innerHeight;
+  const resize=()=>{w=window.innerWidth;h=window.innerHeight;cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr)};
+  resize();
+  const ctx=cv.getContext('2d');
+  const N=210, GA=Math.PI*(3-Math.sqrt(5));
+  const pts=[];
+  for(let i=0;i<N;i++){
+    const sy=1-(i/(N-1))*2;
+    const sr=Math.sqrt(Math.max(0,1-sy*sy));
+    const sth=GA*i;
+    const orbitCluster=i%6;
+    const ang0=(orbitCluster/6)*TAU;
+    pts.push({
+      x:Math.random()*w, y:Math.random()*h*0.65,
+      fx:Math.random(), fy:Math.random(),
+      sp:0.4+Math.random()*1.1, ph:Math.random()*TAU,
+      sx:Math.cos(sth)*sr, sy, sz:Math.sin(sth)*sr,
+      ox:Math.cos(ang0), oy:Math.sin(ang0),
+      ojx:(Math.random()-0.5)*34, ojy:(Math.random()-0.5)*34,
+      szp:1.1+Math.random()*1.6
+    });
+  }
+
+  function renderSlide(){
+    const sl=INTRO_SLIDES[slideIdx];
+    wrap.querySelector('#tiStep').textContent=sl.tag;
+    wrap.querySelector('#tiTitle').textContent=sl.title;
+    wrap.querySelector('#tiBody').textContent=sl.body;
+    wrap.querySelector('#tiNext').textContent=sl.btn;
+    wrap.querySelector('#tiDots').innerHTML=INTRO_SLIDES.map((_,i)=>'<i class="'+(i===slideIdx?'on':'')+'"></i>').join('');
+  }
+  renderSlide();
+
+  function frame(now){
+    if(!alive)return;
+    const t=now*0.001;
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    ctx.clearRect(0,0,w,h);
+    const cx=w/2, cy=Math.min(h*0.36,310);
+    const R=Math.min(w,h)*0.24;
+    const mode=INTRO_SLIDES[slideIdx].mode;
+    const cY=Math.cos(t*0.65), sY=Math.sin(t*0.65);
+    const cX=Math.cos(0.35), sX=Math.sin(0.35);
+
+    for(let i=0;i<N;i++){
+      const p=pts[i];
+      let tx,ty,alpha=0.55;
+      if(mode==='flow'){
+        tx=((p.fx*w+t*28*p.sp)%w);
+        ty=cy+Math.sin(t*1.4+p.ph+tx*0.014)*54+(p.fy-0.5)*150;
+        alpha=0.22+0.48*(0.5+0.5*Math.sin(t*2+p.ph));
+      }else if(mode==='merge'){
+        const x1=p.sx*cY-p.sz*sY, z1=p.sx*sY+p.sz*cY;
+        const y2=p.sy*cX-z1*sX, z2=p.sy*sX+z1*cX;
+        const persp=2.6/(2.6+z2*0.7);
+        tx=cx+x1*R*persp;
+        ty=cy+y2*R*persp;
+        alpha=clamp(0.18+(1-z2*0.5)*0.65,0.12,0.92);
+      }else{
+        const ang=Math.atan2(p.oy,p.ox)+t*0.28;
+        const rad=R*0.92;
+        tx=cx+Math.cos(ang)*rad+p.ojx*Math.cos(t*0.7+p.ph);
+        ty=cy+Math.sin(ang)*rad+p.ojy*Math.sin(t*0.7+p.ph);
+        alpha=0.25+0.5*(0.5+0.5*Math.sin(t*1.8+p.ph));
+      }
+      p.x+=(tx-p.x)*0.075;
+      p.y+=(ty-p.y)*0.075;
+      ctx.fillStyle='rgba(255,255,255,'+alpha.toFixed(3)+')';
+      ctx.fillRect(p.x-p.szp/2,p.y-p.szp/2,p.szp,p.szp);
+    }
+    if(mode==='orbit'){
+      for(let k=0;k<6;k++){
+        const a=(k/6)*TAU+t*0.28;
+        const gx=cx+Math.cos(a)*R*0.92, gy=cy+Math.sin(a)*R*0.92;
+        ctx.beginPath();ctx.arc(gx,gy,4.5,0,TAU);
+        ctx.fillStyle='rgba(255,255,255,0.9)';ctx.fill();
+      }
+    }
+    rafId=requestAnimationFrame(frame);
+  }
+  rafId=requestAnimationFrame(frame);
+
+  const stopIntro=()=>{alive=false;cancelAnimationFrame(rafId);if(wrap.parentNode)wrap.remove()};
+  wrap.querySelector('#tiSkip').onclick=()=>{stopIntro();markTourDone()};
+  wrap.querySelector('#tiNext').onclick=()=>{
+    if(slideIdx<INTRO_SLIDES.length-1){slideIdx++;renderSlide()}
+    else{stopIntro();startInterfaceTour()}
+  };
+}
+
+function startInterfaceTour(){
+  clearTourUi();
+  let idx=0;
+  const pop=document.createElement('div');
+  pop.id='tourPop';
+  pop.innerHTML=
+    '<div class="tp-hd"><span class="tp-tag" id="tpTag"></span><button class="tp-x" id="tpClose" aria-label="Закрыть">✕</button></div>'+
+    '<div class="tp-title" id="tpTitle"></div>'+
+    '<div class="tp-body" id="tpBody"></div>'+
+    '<div class="tp-foot"><div class="ti-dots" id="tpDots"></div><div class="tp-btns"><button id="tpPrev">‹ Назад</button><button class="pri" id="tpNext"></button></div></div>';
+  document.body.appendChild(pop);
+
+  const finish=()=>{clearTourUi();markTourDone();tab='spheres';brainView=null;refresh();window.scrollTo(0,0)};
+  function showStep(){
+    const st=TOUR_STEPS[idx];
+    tab=st.tab;selSphere=null;sphereOpen=null;projOpen=null;dirOpen=null;brainView=null;
+    refresh();window.scrollTo(0,0);
+    document.querySelectorAll('#nav button.tour-hi').forEach(el=>el.classList.remove('tour-hi'));
+    const btn=document.querySelector('#nav button[data-v="'+st.tab+'"]');
+    if(btn)btn.classList.add('tour-hi');
+    pop.querySelector('#tpTag').textContent='ТУР ПО ИНТЕРФЕЙСУ · '+(idx+1)+' / '+TOUR_STEPS.length;
+    pop.querySelector('#tpTitle').textContent=st.title;
+    pop.querySelector('#tpBody').textContent=st.body;
+    pop.querySelector('#tpDots').innerHTML=TOUR_STEPS.map((_,i)=>'<i class="'+(i===idx?'on':'')+'"></i>').join('');
+    pop.querySelector('#tpPrev').style.visibility=idx===0?'hidden':'visible';
+    pop.querySelector('#tpNext').textContent=idx===TOUR_STEPS.length-1?'Начать ✓':'Дальше ›';
+  }
+  pop.querySelector('#tpClose').onclick=finish;
+  pop.querySelector('#tpPrev').onclick=()=>{if(idx>0){idx--;showStep()}};
+  pop.querySelector('#tpNext').onclick=()=>{if(idx<TOUR_STEPS.length-1){idx++;showStep()}else finish()};
+  showStep();
+}
+
 /* ================= запуск ================= */
 function boot(){
   S=load();
@@ -5597,6 +5811,7 @@ function boot(){
   pullRemoteState(true);
   startBgDust();
   playSplash();
+  if(S.onboarded){setTimeout(()=>startTour(false),2350)}
   requestAnimationFrame(loop);
 }
 boot();
