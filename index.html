@@ -1474,7 +1474,7 @@ function toggleTask(id,triggerEl){
       addTaskEvents(t,'task',todayK());
       if(t.habitId){const h=habitById(t.habitId);if(h&&h.log[todayK()]!==1)h.log[todayK()]=1}
       const sids=taskSphereIds(t);
-      sids.forEach(sid=>ripples.push({t:performance.now(),id:sid}));
+      sids.forEach(sid=>queueWheelRipple(sid));
       save();refresh();
       sphereReact(sids,triggerEl);
       if(typeof window.__onTourTaskDone==='function')window.__onTourTaskDone(t,sids);
@@ -1527,12 +1527,12 @@ function toggleHabit(id,date,triggerEl){
       linked.done=true;linked.doneDate=date;
       addTaskEvents(linked,'task',date);
       const sids=taskSphereIds(linked);
-      sids.forEach(sid=>ripples.push({t:performance.now(),id:sid}));
+      sids.forEach(sid=>queueWheelRipple(sid));
       sphereReact(sids,triggerEl);
       toast('+1 · '+(sphereReactSummary(sids)||taskSpheresLabel(linked))+' · задача закрыта');
     }else{
       addEvent(h.sphereId,'habit','h:'+h.id+':'+date,date);
-      ripples.push({t:performance.now(),id:h.sphereId});
+      queueWheelRipple(h.sphereId);
       sphereReact([h.sphereId],triggerEl);
       toast('+1 · '+(sphereReactSummary([h.sphereId])||sphereName(h.sphereId)));
     }
@@ -1557,7 +1557,7 @@ function toggleSub(taskId,subId){
   if(!s.done){
     s.done=true;s.doneDate=todayK();
     addSubEvents(t,s,todayK());
-    taskSphereIds(t).forEach(sid=>ripples.push({t:performance.now(),id:sid}));
+    taskSphereIds(t).forEach(sid=>queueWheelRipple(sid));
     toast('+1 · '+taskSpheresLabel(t));
   }else{
     s.done=false;s.doneDate=null;
@@ -4815,7 +4815,15 @@ for(let i=0;i<M;i++){
   FQ[i]=.012+Math.random()*.05;
   FS[i]=.4+Math.random()*.6;
 }
-const ripples=[];
+const ripples=[], pendingWheelRipples=[];
+function queueWheelRipple(sid){
+  if(!sid)return;
+  if(typeof cvDisc!=='undefined'&&cvDisc.isConnected&&cvDisc.clientWidth){
+    ripples.push({t:performance.now(),id:sid});
+  }else{
+    if(!pendingWheelRipples.includes(sid))pendingWheelRipples.push(sid);
+  }
+}
 function secPos(ang,n){let t=(ang-START)/TAU;t-=Math.floor(t);return t*n}
 function sectorValue(pos,n,cu){
   if(!n)return 0;
@@ -4829,7 +4837,7 @@ function paintDisc(ctx,w,h,now,items,vals,selId,anim,opts){
   buildPoints(n);
   while(anim.cur.length<n)anim.cur.push(0);
   anim.cur.length=n;
-  if(has)for(let i=0;i<n;i++)anim.cur[i]+=((vals[i]||0)-anim.cur[i])*.14;
+  if(has)for(let i=0;i<n;i++)anim.cur[i]+=((vals[i]||0)-anim.cur[i])*.08;
   ctx.clearRect(0,0,w,h);
   const breath=1+.012*Math.sin(t*.9),sweep=reduce?0:t*.55;
 
@@ -4959,6 +4967,19 @@ function loop(now){
   if(document.hidden){requestAnimationFrame(loop);return}
   if(cvDisc.isConnected&&cvDisc.clientWidth){
     if(!DS||DS.w!==cvDisc.clientWidth)DS=fit(cvDisc);
+    if(pendingWheelRipples.length){
+      const batch=pendingWheelRipples.splice(0);
+      batch.forEach((sid,k)=>{
+        const idx=discItems.findIndex(it=>it.id===sid);
+        if(idx>=0){
+          const target=discVals[idx]||0;
+          const cur=discAnim.cur[idx]||0;
+          if(cur>target-0.35)discAnim.cur[idx]=Math.max(0.08,target-0.55);
+        }
+        ripples.push({t:now+k*140,id:sid});
+        ripples.push({t:now+k*140+380,id:sid});
+      });
+    }
     paintDisc(DS.c,DS.w,DS.h,now,discItems,discVals,selSphere,discAnim);
   }
   if(cvDay.isConnected&&cvDay.clientWidth){
