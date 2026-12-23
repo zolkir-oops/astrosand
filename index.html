@@ -4731,7 +4731,7 @@ function viewSphere(){
   h+='<div class="fr"><div class="stats" style="border-top:0"><div>За месяц<b>'+month+'</b></div><div>Сегодня<b>'+tod+'</b></div><div>Всего<b>'+evs.length+'</b></div></div></div>';
   h+=sphereStatsCard(s);
   h+=sphereDaysCard(s);
-  h+='<div class="fr"><div class="top"><span>ЦЕЛИ</span><span class="mt">'+goals.length+'</span></div>'+
+  h+='<div class="fr" id="sphGoals"><div class="top"><span>ЦЕЛИ</span><span class="mt">'+goals.length+'</span></div>'+
     (goals.length?goals.map(g=>goalCard(g)).join(''):'<div class="empty" style="padding:14px">Целей нет</div>')+
     '<button class="addbtn" data-a="goal-new" data-sphere="'+s.id+'">+ ЦЕЛЬ</button></div>';
   const sdirs=dirsForSphere(s.id);
@@ -5774,7 +5774,7 @@ const INTRO_SLIDES=[
 const TOUR_STEPS=[
   {tab:'spheres',title:'СФЕРЫ И КОЛЕСО',body:'Живая карта твоего баланса. Переключай День / Месяц / 3 месяца (выбор запомнится). Нажми прямо на сектор Колеса или на сферу внизу — откроется её экран.'},
   {tab:'spheres',openSphereName:'Творчество',title:'ВНУТРИ СФЕРЫ · НАПРАВЛЕНИЯ И ПРОЕКТЫ',body:'Например, тыкнули в «Творчество». Внутри — направления («Музыка», «ИИ и визуал»), а в них проекты («Записать мини-альбом», «Довести генерацию до портфолио»). На каждом этапе можно задать мини-цель, чтобы большая мечта шла маленькими шагами.'},
-  {tab:'spheres',openSphereName:'Дом',title:'ПРОСТОЙ ПРИМЕР · СФЕРА «ДОМ»',body:'Вот как это работает в обычной жизни: Сфера «Дом» → Направление «Порядок» (проекты «Ремонт» и «Уборка») + Направление «Взаимодействия» (проект «Позвонить родителям»). Плюс цели: 4 звонка родителям и 15 уборок за месяц — всё видно и под контролем.'},
+  {tab:'spheres',openSphereName:'Дом',focusGoals:true,practice:'wheel10',title:'СФЕРА «ДОМ» · ЦЕЛИ И РОСТ КОЛЕСА',body:'Вот сфера «Дом»: здесь сразу видны Цели, Направления («Порядок», «Взаимодействия») и Проекты («Ремонт», «Уборка», «Позвонить родителям»). Нажми кнопку ниже — мы добавим 10 отметок в «Дом» и сразу посмотрим, как наполнится Колесо!'},
   {tab:'tasks',practice:'task',title:'ПОПРОБУЙ · ЗАДАЧА И СФЕРА',body:'Лист дел: «Сегодня», «Потом» и «Когда-нибудь». Важно привязывать дела к сферам (и при желании к этапу проекта) — именно они наполняют Колесо баланса. Попробуй создать своё первое дело прямо сейчас!'},
   {tab:'habits',title:'ПРИВЫЧКИ И САМОЧУВСТВИЕ',body:'Созвездие привычек и волна настроения. Тап по привычке: сделано → наполовину → снято. В 23:00 бот сам спросит, как прошёл день.'},
   {tab:'brain',title:'BRAINSTORM',body:'Бесконечная доска идей с папками и холстом. Рисуй схемы, собирай заметки и отправляй нужное прямо в задачи.'},
@@ -5902,7 +5902,7 @@ function startTour(force){
 
 function startInterfaceTour(){
   clearTourUi();
-  let idx=0, taskPracticed=false;
+  let idx=0, taskPracticed=false, wheelPracticed=false;
   const pop=document.createElement('div');
   pop.id='tourPop';
   pop.innerHTML=
@@ -5919,22 +5919,51 @@ function startInterfaceTour(){
     rmHint();
     const st=TOUR_STEPS[idx];
     tab=st.tab;selSphere=null;sphereOpen=null;projOpen=null;dirOpen=null;brainView=null;
-    if(st.openSphereName&&S&&Array.isArray(S.spheres)){
+    if(st.openSphereName&&!(st.practice==='wheel10'&&wheelPracticed)&&S&&Array.isArray(S.spheres)){
       const found=S.spheres.find(x=>!x.archived&&x.name.toLowerCase()===st.openSphereName.toLowerCase())||S.spheres.find(x=>!x.archived);
       if(found)sphereOpen=found.id;
     }
-    refresh();window.scrollTo(0,0);
+    refresh();
+    if(st.focusGoals&&!wheelPracticed){
+      setTimeout(()=>{const g=document.getElementById('sphGoals');if(g)g.scrollIntoView({behavior:'smooth',block:'center'})},80);
+    }else window.scrollTo(0,0);
     document.querySelectorAll('#nav button.tour-hi').forEach(el=>el.classList.remove('tour-hi'));
     const btn=document.querySelector('#nav button[data-v="'+st.tab+'"]');
     if(btn)btn.classList.add('tour-hi');
     pop.style.display='block';
     pop.querySelector('#tpTag').textContent='ТУР ПО ИНТЕРФЕЙСУ · '+(idx+1)+' / '+TOUR_STEPS.length;
-    pop.querySelector('#tpTitle').textContent=st.title;
+    pop.querySelector('#tpTitle').textContent=(st.practice==='wheel10'&&wheelPracticed)?'ВОТ ТАК РАСТЁТ КОЛЕСО!':st.title;
     pop.querySelector('#tpBody').textContent=(st.practice==='task'&&taskPracticed)
       ?'✓ Отлично! Дело создано и привязано к сфере — когда отметишь его выполненным, оно сразу наполнит нужный сектор Колеса баланса.'
-      :st.body;
+      :(st.practice==='wheel10'&&wheelPracticed)
+        ?'✓ Смотри на сектор «Дом» на Колесе — 10 отметок наполнили его полностью! Точно так же оживает каждая твоя сфера от реальных целей, дел и привычек.'
+        :st.body;
     const act=pop.querySelector('#tpAction');
-    if(st.practice==='task'){
+    if(st.practice==='wheel10'){
+      act.innerHTML='<button class="tp-try'+(wheelPracticed?' done':'')+'" id="tpTryWheel">'+(wheelPracticed?'✓ +10 добавлено в «Дом» · показать ещё раз':'✦ Добавить 10 отметок в «Дом» и показать Колесо')+'</button>';
+      act.querySelector('#tpTryWheel').onclick=(ev)=>{
+        const home=S&&Array.isArray(S.spheres)?(S.spheres.find(x=>!x.archived&&x.name.toLowerCase()==='дом')||S.spheres.find(x=>!x.archived)):null;
+        if(home){
+          const d=todayK();
+          const already=S.events.filter(e=>e.sphereId===home.id&&e.date===d&&String(e.ref||'').startsWith('tour10:')).length;
+          if(already<10){
+            for(let k=already;k<10;k++)addEvent(home.id,'goal','tour10:'+k,d);
+            const gHome=(S.goals||[]).find(g=>g.sphereId===home.id&&!g.archived&&!g.projectId);
+            if(gHome&&Array.isArray(gHome.entries))gHome.entries.push({id:uid(),date:d,val:10-already,note:'обучение'});
+            save();
+          }
+          spherePeriod='day';
+          saveViewPrefs();
+          sphereOpen=null;
+          wheelPracticed=true;
+          burstAt(ev.currentTarget,true);
+          sphereReact([home.id],ev.currentTarget);
+          ripples.push({t:performance.now(),id:home.id});
+          showStep();
+          setTimeout(()=>ripples.push({t:performance.now(),id:home.id}),320);
+        }
+      };
+    }else if(st.practice==='task'){
       act.innerHTML='<button class="tp-try'+(taskPracticed?' done':'')+'" id="tpTryTask">'+(taskPracticed?'✓ Задача создана · создать ещё одну':'+ Попробовать создать задачу')+'</button>';
       act.querySelector('#tpTryTask').onclick=()=>{
         pop.style.display='none';
