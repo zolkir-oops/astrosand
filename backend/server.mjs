@@ -846,6 +846,17 @@ async function handleTelegramUpdate(update) {
     return;
   }
 
+  if (text === '/login' || text === '/logout') {
+    if (Array.isArray(st0.meta.authedTgIds)) st0.meta.authedTgIds = st0.meta.authedTgIds.filter((x) => x !== userId);
+    if (Array.isArray(st0.meta.demoTgIds)) st0.meta.demoTgIds = st0.meta.demoTgIds.filter((x) => x !== userId);
+    saveStore(st0, STATE_FILE);
+    await tgCall('sendMessage', {
+      chat_id: chatId,
+      text: '🔒 Сессия сброшена. Введите пароль доступа:',
+    });
+    return;
+  }
+
   if (text === '/start' || text === '/help') {
     const appUrl = WEBAPP_URL
       ? (role === 'demo' ? (WEBAPP_URL + (WEBAPP_URL.includes('?') ? '&' : '?') + 'demo=1') : WEBAPP_URL)
@@ -855,7 +866,7 @@ async function handleTelegramUpdate(update) {
       : undefined;
     await tgCall('sendMessage', {
       chat_id: chatId,
-      text: `${demoPrefix}Привет. Просто пиши или диктуй сюда мысли, дела и настроение — я разложу их по графам и покажу, куда что положил.\n\nКоманды:\n/today — что на сегодня\n/checkin — вечерний чек-ин прямо сейчас\n/summary — итог месяца от ИИ`,
+      text: `${demoPrefix}Привет. Просто пиши или диктуй сюда мысли, дела и настроение — я разложу их по графам и покажу, куда что положил.\n\nКоманды:\n/today — что на сегодня\n/checkin — вечерний чек-ин прямо сейчас\n/summary — итог месяца от ИИ\n/login — сменить режим / ввести пароль заново`,
       reply_markup: replyMarkup,
     });
     return;
