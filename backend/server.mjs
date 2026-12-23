@@ -1089,8 +1089,16 @@ async function startTelegramBot() {
   startEveningScheduler();
   if (WEBAPP_URL) {
     await tgCall('setChatMenuButton', {
-      menu_button: { type: 'web_app', text: 'ASTROSAND', web_app: { url: WEBAPP_URL } },
+      menu_button: { type: 'web_app', text: 'ASTROSAND', web_app: { url: `${WEBAPP_URL}/` } },
     }).catch(() => {});
+    const stInit = loadStore(STATE_FILE);
+    if (stInit?.meta?.lastChatId) {
+      const ownerUrl = API_TOKEN ? `${WEBAPP_URL}/#tok=${encodeURIComponent(API_TOKEN)}` : `${WEBAPP_URL}/`;
+      await tgCall('setChatMenuButton', {
+        chat_id: stInit.meta.lastChatId,
+        menu_button: { type: 'web_app', text: 'ASTROSAND', web_app: { url: ownerUrl } },
+      }).catch(() => {});
+    }
   }
   if (PUBLIC_URL) {
     const hookUrl = `${PUBLIC_URL}/telegram/webhook`;
