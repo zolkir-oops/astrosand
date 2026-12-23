@@ -1286,41 +1286,58 @@ function seedDemo(){
     {id:uid(),date:backK(25),text:'Начала записывать сны',value:'сны не запомнила, но утром стало спокойнее'}
   ];
   S.thoughts=[
-    {id:uid(),text:'Навязчивые мысли',hint:'тревожные сомнения, желание перепроверить — выгрузить голосом и отпустить',keys:['перепровер','тревог','навязчив','сомнен'],entries:[{id:uid(),date:backK(1),text:'Поймал желание проверить плиту третий раз — выдержал паузу 5 минут и ушёл',source:'ai'}],createdAt:backK(22)},
-    {id:uid(),text:'Больше прогулок без телефона',hint:'прогулки, тишина, отдых от экрана',keys:['прогулк','без телефона'],entries:[{id:uid(),date:backK(2),text:'Полчаса в парке без телефона — голова сразу ясная',source:'ai'}],createdAt:backK(20)},
-    {id:uid(),text:'Писать по 300 слов каждое утро',hint:'утренние тексты, черновики, заметки',keys:['300 слов','писать каждое утро'],entries:[],createdAt:backK(15)},
-    {id:uid(),text:'Не забывать про отдых',hint:'усталость, пауза, восстановление',keys:['отдохнуть','отдых'],entries:[],createdAt:backK(10)}
+    {id:uid(),text:'Куда утекает энергия',hint:'усталость, перегруз, раздражение, пустая трата сил и времени',keys:['устал','выгор','залип','раздраж','нет сил'],entries:[
+      {id:uid(),date:backK(1),text:'Залип в ленту на 40 минут перед сном — утром еле встал',source:'ai'},
+      {id:uid(),date:backK(4),text:'Согласился на лишний созвон без повестки — потом не было сил на свои дела',source:'ai'}
+    ],createdAt:backK(22)},
+    {id:uid(),text:'Самокритика и сомнения',hint:'сомнения в себе, перфекционизм, откладывание, страх что не получится',keys:['сомнен','не получится','идеально','откладыв'],entries:[
+      {id:uid(),date:backK(2),text:'Подумал, что мои треки хуже чужих — чуть не забросил черновик',source:'ai'},
+      {id:uid(),date:backK(6),text:'Откладывал старт задачи, потому что хотелось сделать сразу идеально',source:'ai'}
+    ],createdAt:backK(18)},
+    {id:uid(),text:'Что реально даёт силы',hint:'моменты спокойствия, вдохновения, прилива энергии и ясности',keys:['прогулк','тишин','вдохнов','сил'],entries:[
+      {id:uid(),date:backK(2),text:'Час без телефона утром и кофе — лучший старт недели',source:'ai'},
+      {id:uid(),date:backK(5),text:'После тренировки голова сразу проясняется',source:'ai'}
+    ],createdAt:backK(14)}
   ];
-  const d1={id:uid(),name:'Контент и блог',sphereIds:[byName('Творчество'),byName('Работа')].filter(Boolean),createdAt:backK(28),archivedAt:null,brainFolderId:null};
-  const d2={id:uid(),name:'Спокойствие и ОКР',sphereIds:[byName('Здоровье'),byName('Отдых')].filter(Boolean),createdAt:backK(25),archivedAt:null,brainFolderId:null};
-  const d3={id:uid(),name:'Уютный дом',sphereIds:[byName('Дом')].filter(Boolean),createdAt:backK(20),archivedAt:null,brainFolderId:null};
-  S.directions=[d1,d2,d3];
+  const dMusic={id:uid(),name:'Музыка',sphereIds:[byName('Творчество')].filter(Boolean),createdAt:backK(28),archivedAt:null,brainFolderId:null};
+  const dAi={id:uid(),name:'ИИ и визуал',sphereIds:[byName('Творчество'),byName('Работа')].filter(Boolean),createdAt:backK(26),archivedAt:null,brainFolderId:null};
+  const dSport={id:uid(),name:'Спорт и энергия',sphereIds:[byName('Здоровье'),byName('Отдых')].filter(Boolean),createdAt:backK(24),archivedAt:null,brainFolderId:null};
+  const dHome={id:uid(),name:'Уют и порядок',sphereIds:[byName('Дом')].filter(Boolean),createdAt:backK(20),archivedAt:null,brainFolderId:null};
+  S.directions=[dMusic,dAi,dSport,dHome];
   S.directions.forEach(d=>{try{brainSyncDirection(d)}catch(e){}});
-  const p1={id:uid(),name:'Серия постов про привычки',sphereId:byName('Творчество'),directionId:d1.id,stages:[
-    {id:uid(),name:'Набросать 5 тем',done:true,doneDate:backK(6)},
-    {id:uid(),name:'Написать первый выпуск',done:false,doneDate:null},
-    {id:uid(),name:'Оформить обложку',done:false,doneDate:null}
+  const pAlbum={id:uid(),name:'Записать мини-альбом (5 треков)',sphereId:byName('Творчество'),directionId:dMusic.id,stages:[
+    {id:uid(),name:'Собрать 5 черновых демо',done:true,doneDate:backK(7)},
+    {id:uid(),name:'Дописать тексты и аранжировки',done:false,doneDate:null},
+    {id:uid(),name:'Сведение и релиз',done:false,doneDate:null}
+  ],notes:[],createdAt:backK(16),archivedAt:null,archivedWithDir:null,brainBoardId:null};
+  const pGen={id:uid(),name:'Довести генерацию до портфолио',sphereId:byName('Творчество'),directionId:dAi.id,stages:[
+    {id:uid(),name:'Собрать базу рабочих промптов',done:true,doneDate:backK(9)},
+    {id:uid(),name:'Сделать серию из 10 работ в одном стиле',done:false,doneDate:null},
+    {id:uid(),name:'Оформить портфолио',done:false,doneDate:null}
   ],notes:[],createdAt:backK(14),archivedAt:null,archivedWithDir:null,brainBoardId:null};
-  const p2={id:uid(),name:'Мягкие шаги без перепроверок',sphereId:byName('Здоровье'),directionId:d2.id,stages:[
-    {id:uid(),name:'Выписать 3 главных триггера',done:true,doneDate:backK(10)},
-    {id:uid(),name:'Пауза 5 минут вместо проверки',done:false,doneDate:null},
-    {id:uid(),name:'Отметить 5 спокойных вечеров',done:false,doneDate:null}
+  const pRun={id:uid(),name:'Войти в ритм тренировок',sphereId:byName('Здоровье'),directionId:dSport.id,stages:[
+    {id:uid(),name:'Выбрать 3 удобных дня в неделю',done:true,doneDate:backK(11)},
+    {id:uid(),name:'Продержаться первые 4 недели',done:false,doneDate:null},
+    {id:uid(),name:'Пробежать 5 км без остановки',done:false,doneDate:null}
   ],notes:[],createdAt:backK(18),archivedAt:null,archivedWithDir:null,brainBoardId:null};
-  const p3={id:uid(),name:'Обновить коридор',sphereId:byName('Дом'),directionId:d3.id,stages:[
-    {id:uid(),name:'Замеры и выбор полки',done:true,doneDate:backK(5)},
-    {id:uid(),name:'Свет и покраска стен',done:false,doneDate:null}
+  const pRoom={id:uid(),name:'Освежить комнату за выходные',sphereId:byName('Дом'),directionId:dHome.id,stages:[
+    {id:uid(),name:'Разобрать лишние вещи',done:true,doneDate:backK(5)},
+    {id:uid(),name:'Повесить полку и тёплый свет',done:false,doneDate:null}
   ],notes:[],createdAt:backK(12),archivedAt:null,archivedWithDir:null,brainBoardId:null};
-  S.projects=[p1,p2,p3];
+  S.projects=[pAlbum,pGen,pRun,pRoom];
   S.projects.forEach(p=>{try{brainSyncProject(p)}catch(e){}});
   S.goals=[
-    {id:uid(),name:'20 спокойных вечеров без ритуалов',sphereId:byName('Здоровье'),projectId:p2.id,unit:'раз',target:20,kind:'period',period:'month',deadline:null,habitId:null,onHome:true,_homeV2:true,archived:false,createdAt:backK(20),entries:[
-      {id:uid(),date:backK(12),val:3,note:''},{id:uid(),date:backK(8),val:3,note:''},{id:uid(),date:backK(4),val:3,note:''},{id:uid(),date:backK(1),val:2,note:''}
+    {id:uid(),name:'5 готовых треков в альбом',sphereId:byName('Творчество'),projectId:pAlbum.id,unit:'раз',target:5,kind:'total',period:null,deadline:null,habitId:null,onHome:true,_homeV2:true,archived:false,createdAt:backK(16),entries:[
+      {id:uid(),date:backK(10),val:1,note:'первое демо'},{id:uid(),date:backK(3),val:1,note:'второй трек'}
     ]},
-    {id:uid(),name:'4 выпуска в месяц',sphereId:byName('Творчество'),projectId:p1.id,unit:'раз',target:4,kind:'period',period:'month',deadline:null,habitId:null,onHome:true,_homeV2:true,archived:false,createdAt:backK(14),entries:[
-      {id:uid(),date:backK(9),val:1,note:''},{id:uid(),date:backK(3),val:1,note:''}
+    {id:uid(),name:'12 тренировок в месяц',sphereId:byName('Здоровье'),projectId:pRun.id,unit:'тренировки',target:12,kind:'period',period:'month',deadline:null,habitId:null,onHome:true,_homeV2:true,archived:false,createdAt:backK(20),entries:[
+      {id:uid(),date:backK(12),val:2,note:''},{id:uid(),date:backK(8),val:2,note:''},{id:uid(),date:backK(4),val:2,note:''},{id:uid(),date:backK(1),val:1,note:''}
     ]},
-    {id:uid(),name:'Прочитать 300 страниц',sphereId:byName('Творчество'),projectId:null,unit:'страницы',target:300,kind:'period',period:'month',deadline:null,habitId:null,onHome:false,_homeV2:true,archived:false,createdAt:backK(18),entries:[
-      {id:uid(),date:backK(10),val:80,note:''},{id:uid(),date:backK(3),val:60,note:''}
+    {id:uid(),name:'10 работ в серию ИИ-генераций',sphereId:byName('Творчество'),projectId:pGen.id,unit:'раз',target:10,kind:'total',period:null,deadline:null,habitId:null,onHome:false,_homeV2:true,archived:false,createdAt:backK(14),entries:[
+      {id:uid(),date:backK(8),val:3,note:''},{id:uid(),date:backK(2),val:2,note:''}
+    ]},
+    {id:uid(),name:'20 часов творчества в месяц',sphereId:byName('Творчество'),projectId:null,unit:'раз',target:20,kind:'period',period:'month',deadline:null,habitId:null,onHome:false,_homeV2:true,archived:false,createdAt:backK(18),entries:[
+      {id:uid(),date:backK(9),val:6,note:''},{id:uid(),date:backK(2),val:5,note:''}
     ]}
   ];
   for(let d=44;d>=0;d--){
@@ -5698,13 +5715,13 @@ const INTRO_SLIDES=[
 ];
 const TOUR_STEPS=[
   {tab:'spheres',title:'СФЕРЫ И КОЛЕСО',body:'Живая карта твоего баланса. Переключай День / Месяц / 3 месяца (выбор запомнится). Нажми прямо на сектор Колеса или на сферу внизу — откроется её экран.'},
-  {tab:'spheres',openSphereName:'Творчество',title:'ВНУТРИ СФЕРЫ · ЦЕЛИ И ПРОЕКТЫ',body:'Например, тыкнули в «Творчество». Здесь можно задать Цель самой сферы (300 стр/мес), выбрать Направление («Контент и блог») и внутри него создать свой Проект с этапами и доской Brainstorm.'},
-  {tab:'spheres',openSphereName:'Здоровье',title:'ЗАЧЕМ ЭТО НУЖНО · ПРИМЕР ДЛЯ ОКР',body:'Структура снимает тревогу и шум в голове. Пример: Сфера «Здоровье» → Цель «20 спокойных вечеров без ритуалов» → Направление «Спокойствие и ОКР» → Проект «Мягкие шаги без перепроверок» (выписать триггеры, пауза 5 мин). А навязчивую мысль можно просто выгрузить голосом боту и отпустить.'},
+  {tab:'spheres',openSphereName:'Творчество',title:'ВНУТРИ СФЕРЫ · НАПРАВЛЕНИЯ И ПРОЕКТЫ',body:'Например, тыкнули в «Творчество». Внутри — направления («Музыка», «ИИ и визуал»), а в них проекты («Записать мини-альбом», «Довести генерацию до портфолио»). На каждом этапе можно задать мини-цель, чтобы большая мечта шла маленькими шагами.'},
+  {tab:'spheres',openSphereName:'Здоровье',title:'ЗАЧЕМ ЭТО НУЖНО · ПРИМЕР ИЗ ЖИЗНИ',body:'Вместо хаоса в голове всё разложено по полочкам: Сфера «Здоровье» → Направление «Спорт и энергия» → Проект «Войти в ритм тренировок» → понятные этапы и цель на месяц. Каждый закрытый шаг даёт видимый прогресс.'},
   {tab:'tasks',practice:'task',title:'ПОПРОБУЙ · ЗАДАЧА И СФЕРА',body:'Лист дел: «Сегодня», «Потом» и «Когда-нибудь». Важно привязывать дела к сферам (и при желании к этапу проекта) — именно они наполняют Колесо баланса. Попробуй создать своё первое дело прямо сейчас!'},
   {tab:'habits',title:'ПРИВЫЧКИ И САМОЧУВСТВИЕ',body:'Созвездие привычек и волна настроения. Тап по привычке: сделано → наполовину → снято. В 23:00 бот сам спросит, как прошёл день.'},
   {tab:'brain',title:'BRAINSTORM',body:'Бесконечная доска идей с папками и холстом. Рисуй схемы, собирай заметки и отправляй нужное прямо в задачи.'},
   {tab:'summary',title:'ИТОГ МЕСЯЦА',body:'Живой выпуск итогов: главные узоры месяца, перекличка сфер и кнопка ↻ для нового взгляда на события.'},
-  {tab:'thoughts',title:'МЫСЛИ И ГРАФЫ ИИ',body:'Создай любую графу (например, «Навязчивые мысли» или «Заряжает») и задай инструкцию — ИИ сам будет складывать туда нужное из твоих сообщений.'}
+  {tab:'thoughts',title:'МЫСЛИ И ГРАФЫ ИИ',body:'Здесь удобно отслеживать то, что реально хочется контролировать: «Куда утекает энергия», «Самокритика и сомнения», «Что даёт силы». Создай свою графу и задай инструкцию — ИИ сам будет складывать туда нужное из твоих сообщений.'}
 ];
 function markTourDone(){try{localStorage.setItem(TOUR_KEY,'1')}catch(e){}}
 function clearTourUi(){
