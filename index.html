@@ -1477,6 +1477,7 @@ function toggleTask(id,triggerEl){
       sids.forEach(sid=>ripples.push({t:performance.now(),id:sid}));
       save();refresh();
       sphereReact(sids,triggerEl);
+      if(typeof window.__onTourTaskDone==='function')window.__onTourTaskDone(t,sids);
       toast('+1 · '+(sphereReactSummary(sids)||taskSpheresLabel(t)),{label:'ОТМЕНИТЬ',fn:()=>undoTask(id)});
     };
     const card=triggerEl&&triggerEl.closest?triggerEl.closest('.tcard'):null;
@@ -5774,8 +5775,10 @@ const INTRO_SLIDES=[
 const TOUR_STEPS=[
   {tab:'spheres',title:'СФЕРЫ И КОЛЕСО',body:'Живая карта твоего баланса. Переключай День / Месяц / 3 месяца (выбор запомнится). Нажми прямо на сектор Колеса или на сферу внизу — откроется её экран.'},
   {tab:'spheres',openSphereName:'Творчество',title:'ВНУТРИ СФЕРЫ · НАПРАВЛЕНИЯ И ПРОЕКТЫ',body:'Например, тыкнули в «Творчество». Внутри — направления («Музыка», «ИИ и визуал»), а в них проекты («Записать мини-альбом», «Довести генерацию до портфолио»). На каждом этапе можно задать мини-цель, чтобы большая мечта шла маленькими шагами.'},
-  {tab:'spheres',openSphereName:'Дом',focusGoals:true,practice:'wheel10',title:'СФЕРА «ДОМ» · ЦЕЛИ И РОСТ КОЛЕСА',body:'Вот сфера «Дом»: здесь сразу видны Цели, Направления («Порядок», «Взаимодействия») и Проекты («Ремонт», «Уборка», «Позвонить родителям»). Нажми кнопку ниже — мы добавим 10 отметок в «Дом» и сразу посмотрим, как наполнится Колесо!'},
-  {tab:'tasks',practice:'task',title:'ПОПРОБУЙ · ЗАДАЧА И СФЕРА',body:'Лист дел: «Сегодня», «Потом» и «Когда-нибудь». Важно привязывать дела к сферам (и при желании к этапу проекта) — именно они наполняют Колесо баланса. Попробуй создать своё первое дело прямо сейчас!'},
+  {tab:'spheres',openSphereName:'Дом',focusGoals:true,title:'ПРОСТОЙ ПРИМЕР · СФЕРА «ДОМ»',body:'Вот сфера «Дом»: здесь сразу видны Цели, Направления («Порядок», «Взаимодействия») и Проекты («Ремонт», «Уборка», «Позвонить родителям»). Дальше попробуем на практике, как выполненные дела наполняют Колесо!'},
+  {tab:'tasks',practice:'check10',title:'ПРАКТИКА · ОТМЕТЬ 10 ДЕЛ «ДОМ»',body:'Попробуй сам(а): кликай по галочкам у дел сферы «Дом» прямо на экране выше — на каждое нажатие сфера даст отклик. Когда отметишь, переключись на Сферы (Колесо) внизу или нажми «Дальше ›»!'},
+  {tab:'spheres',forceDay:true,title:'ВОТ ТАК ОЖИВАЕТ КОЛЕСО!',body:'Смотри на сектор «Дом» на Колесе (за День) — все дела, которые ты только что отметил(а) руками, сразу отобразились здесь. Так же работает каждая твоя сфера!'},
+  {tab:'tasks',practice:'task',title:'СОЗДАЙ СВОЁ ДЕЛО И ПРИВЯЖИ СФЕРУ',body:'А теперь попробуй создать своё дело, выбрать для него нужную сферу (и этап проекта, если хочешь). В Telegram-боте ИИ делает эту привязку сам.'},
   {tab:'habits',title:'ПРИВЫЧКИ И САМОЧУВСТВИЕ',body:'Созвездие привычек и волна настроения. Тап по привычке: сделано → наполовину → снято. В 23:00 бот сам спросит, как прошёл день.'},
   {tab:'brain',title:'BRAINSTORM',body:'Бесконечная доска идей с папками и холстом. Рисуй схемы, собирай заметки и отправляй нужное прямо в задачи.'},
   {tab:'summary',title:'ИТОГ МЕСЯЦА',body:'Живой выпуск итогов: главные узоры месяца, перекличка сфер и кнопка ↻ для нового взгляда на события.'},
@@ -5783,6 +5786,7 @@ const TOUR_STEPS=[
 ];
 function markTourDone(){try{localStorage.setItem(TOUR_KEY,'1')}catch(e){}}
 function clearTourUi(){
+  window.__onTourTaskDone=null;
   const a=document.getElementById('tourIntro');if(a)a.remove();
   const b=document.getElementById('tourPop');if(b)b.remove();
   const c=document.getElementById('tourHint');if(c)c.remove();
@@ -5902,7 +5906,29 @@ function startTour(force){
 
 function startInterfaceTour(){
   clearTourUi();
-  let idx=0, taskPracticed=false, wheelPracticed=false;
+  let idx=0, taskPracticed=false, homeChecked=0, homeSeeded=false;
+  const HOME_TOUR_TASKS=[
+    'Проветрить комнату','Заправить кровать','Полить цветы','Протереть рабочий стол',
+    'Помыть кружку','Сложить одежду на место','Разобрать мелочи на тумбочке',
+    'Вынести мусор','Поставить стирку','Проверить список покупок домой'
+  ];
+  const ensureHomePracticeTasks=()=>{
+    if(homeSeeded||!S||!Array.isArray(S.spheres))return;
+    const home=S.spheres.find(x=>!x.archived&&x.name.toLowerCase()==='дом')||S.spheres.find(x=>!x.archived);
+    if(!home)return;
+    homeSeeded=true;
+    const fid=defaultFieldId();
+    const cur=S.tasks.filter(t=>!t.done&&!isTaskArchived(t)&&taskHasSphere(t,home.id));
+    let need=Math.max(0,10-cur.length);
+    for(let i=0;i<HOME_TOUR_TASKS.length&&need>0;i++){
+      const tx=HOME_TOUR_TASKS[i];
+      if(!S.tasks.some(t=>!t.done&&!isTaskArchived(t)&&t.text.toLowerCase()===tx.toLowerCase())){
+        createTask(tx,{fieldId:fid,sphereIds:[home.id]});
+        need--;
+      }
+    }
+    save();
+  };
   const pop=document.createElement('div');
   pop.id='tourPop';
   pop.innerHTML=
@@ -5915,16 +5941,27 @@ function startInterfaceTour(){
 
   const rmHint=()=>{const h=document.getElementById('tourHint');if(h)h.remove()};
   const finish=()=>{clearTourUi();markTourDone();tab='spheres';sphereOpen=null;projOpen=null;dirOpen=null;brainView=null;refresh();window.scrollTo(0,0)};
+  function updateCheckBadge(){
+    const act=pop.querySelector('#tpAction');if(!act)return;
+    const doneAll=homeChecked>=10;
+    act.innerHTML='<div class="tp-try'+(doneAll?' done':'')+'" style="text-align:center;cursor:default">'+
+      (doneAll?'✓ Отлично! 10 / 10 отмечено — жми «Смотреть Колесо ›»':'Отмечено дел «Дом»: <b>'+homeChecked+' / 10</b> · кликай по галочкам выше')+
+    '</div>';
+    pop.querySelector('#tpNext').textContent=homeChecked>0?'Смотреть Колесо ›':'Дальше ›';
+  }
   function showStep(){
     rmHint();
+    window.__onTourTaskDone=null;
     const st=TOUR_STEPS[idx];
+    if(st.practice==='check10')ensureHomePracticeTasks();
+    if(st.forceDay){spherePeriod='day';saveViewPrefs()}
     tab=st.tab;selSphere=null;sphereOpen=null;projOpen=null;dirOpen=null;brainView=null;
-    if(st.openSphereName&&!(st.practice==='wheel10'&&wheelPracticed)&&S&&Array.isArray(S.spheres)){
+    if(st.openSphereName&&S&&Array.isArray(S.spheres)){
       const found=S.spheres.find(x=>!x.archived&&x.name.toLowerCase()===st.openSphereName.toLowerCase())||S.spheres.find(x=>!x.archived);
       if(found)sphereOpen=found.id;
     }
     refresh();
-    if(st.focusGoals&&!wheelPracticed){
+    if(st.focusGoals){
       setTimeout(()=>{const g=document.getElementById('sphGoals');if(g)g.scrollIntoView({behavior:'smooth',block:'center'})},80);
     }else window.scrollTo(0,0);
     document.querySelectorAll('#nav button.tour-hi').forEach(el=>el.classList.remove('tour-hi'));
@@ -5932,35 +5969,18 @@ function startInterfaceTour(){
     if(btn)btn.classList.add('tour-hi');
     pop.style.display='block';
     pop.querySelector('#tpTag').textContent='ТУР ПО ИНТЕРФЕЙСУ · '+(idx+1)+' / '+TOUR_STEPS.length;
-    pop.querySelector('#tpTitle').textContent=(st.practice==='wheel10'&&wheelPracticed)?'ВОТ ТАК РАСТЁТ КОЛЕСО!':st.title;
+    pop.querySelector('#tpTitle').textContent=st.title;
     pop.querySelector('#tpBody').textContent=(st.practice==='task'&&taskPracticed)
       ?'✓ Отлично! Дело создано и привязано к сфере — когда отметишь его выполненным, оно сразу наполнит нужный сектор Колеса баланса.'
-      :(st.practice==='wheel10'&&wheelPracticed)
-        ?'✓ Смотри на сектор «Дом» на Колесе — 10 отметок наполнили его полностью! Точно так же оживает каждая твоя сфера от реальных целей, дел и привычек.'
-        :st.body;
+      :st.body;
     const act=pop.querySelector('#tpAction');
-    if(st.practice==='wheel10'){
-      act.innerHTML='<button class="tp-try'+(wheelPracticed?' done':'')+'" id="tpTryWheel">'+(wheelPracticed?'✓ +10 добавлено в «Дом» · показать ещё раз':'✦ Добавить 10 отметок в «Дом» и показать Колесо')+'</button>';
-      act.querySelector('#tpTryWheel').onclick=(ev)=>{
-        const home=S&&Array.isArray(S.spheres)?(S.spheres.find(x=>!x.archived&&x.name.toLowerCase()==='дом')||S.spheres.find(x=>!x.archived)):null;
-        if(home){
-          const d=todayK();
-          const already=S.events.filter(e=>e.sphereId===home.id&&e.date===d&&String(e.ref||'').startsWith('tour10:')).length;
-          if(already<10){
-            for(let k=already;k<10;k++)addEvent(home.id,'goal','tour10:'+k,d);
-            const gHome=(S.goals||[]).find(g=>g.sphereId===home.id&&!g.archived&&!g.projectId);
-            if(gHome&&Array.isArray(gHome.entries))gHome.entries.push({id:uid(),date:d,val:10-already,note:'обучение'});
-            save();
-          }
-          spherePeriod='day';
-          saveViewPrefs();
-          sphereOpen=null;
-          wheelPracticed=true;
-          burstAt(ev.currentTarget,true);
-          sphereReact([home.id],ev.currentTarget);
-          ripples.push({t:performance.now(),id:home.id});
-          showStep();
-          setTimeout(()=>ripples.push({t:performance.now(),id:home.id}),320);
+    if(st.practice==='check10'){
+      updateCheckBadge();
+      const home=S&&Array.isArray(S.spheres)?(S.spheres.find(x=>!x.archived&&x.name.toLowerCase()==='дом')||S.spheres.find(x=>!x.archived)):null;
+      window.__onTourTaskDone=(t,sids)=>{
+        if(!home||(Array.isArray(sids)&&sids.includes(home.id))){
+          homeChecked++;
+          updateCheckBadge();
         }
       };
     }else if(st.practice==='task'){
@@ -5981,7 +6001,7 @@ function startInterfaceTour(){
     }else act.innerHTML='';
     pop.querySelector('#tpDots').innerHTML=TOUR_STEPS.map((_,i)=>'<i class="'+(i===idx?'on':'')+'"></i>').join('');
     pop.querySelector('#tpPrev').style.visibility=idx===0?'hidden':'visible';
-    pop.querySelector('#tpNext').textContent=idx===TOUR_STEPS.length-1?'Начать ✓':'Дальше ›';
+    pop.querySelector('#tpNext').textContent=(st.practice==='check10'&&homeChecked>0)?'Смотреть Колесо ›':(idx===TOUR_STEPS.length-1?'Начать ✓':'Дальше ›');
   }
   pop.querySelector('#tpClose').onclick=finish;
   pop.querySelector('#tpPrev').onclick=()=>{if(idx>0){idx--;showStep()}};
