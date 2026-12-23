@@ -822,9 +822,10 @@ async function handleTelegramUpdate(update) {
     saveStore(st0, STATE_FILE);
     await tgCall('deleteMessage', { chat_id: chatId, message_id: msg.message_id }).catch(() => {});
     if (WEBAPP_URL) {
+      const ownerUrl = API_TOKEN ? `${WEBAPP_URL}/#tok=${encodeURIComponent(API_TOKEN)}` : `${WEBAPP_URL}/`;
       await tgCall('setChatMenuButton', {
         chat_id: chatId,
-        menu_button: { type: 'web_app', text: 'ASTROSAND', web_app: { url: WEBAPP_URL } },
+        menu_button: { type: 'web_app', text: 'ASTROSAND', web_app: { url: ownerUrl } },
       }).catch(() => {});
     }
     await tgCall('sendMessage', {
@@ -958,8 +959,9 @@ async function handleTelegramUpdate(update) {
   }
 
   if (text === '/start' || text === '/help') {
+    const ownerUrl = WEBAPP_URL ? (API_TOKEN ? `${WEBAPP_URL}/#tok=${encodeURIComponent(API_TOKEN)}` : `${WEBAPP_URL}/`) : '';
     const appUrl = WEBAPP_URL
-      ? (role === 'demo' ? `${WEBAPP_URL}/?demo=1` : `${WEBAPP_URL}/`)
+      ? (role === 'demo' ? `${WEBAPP_URL}/?demo=1` : ownerUrl)
       : '';
     if (appUrl) {
       await tgCall('setChatMenuButton', {

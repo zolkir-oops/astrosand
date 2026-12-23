@@ -760,6 +760,15 @@ function blank(){
     moods:{},events:[],projects:[],goals:[],directions:[]};
 }
 const SYNC_TOK_KEY='astrosand-sync-token';
+try{
+  if(!TEST_MODE&&!DEMO_ENTRY&&location.hash&&location.hash.indexOf('tok=')!==-1){
+    const _hm=location.hash.match(/tok=([^&]+)/);
+    if(_hm&&_hm[1]){
+      localStorage.setItem(SYNC_TOK_KEY,decodeURIComponent(_hm[1]));
+      history.replaceState(null,'',location.pathname+location.search);
+    }
+  }
+}catch(e){}
 let syncReady=false,syncTimer=null,syncBusy=false;
 function getSyncToken(){try{return localStorage.getItem(SYNC_TOK_KEY)||''}catch(e){return ''}}
 function syncHeaders(){
