@@ -810,7 +810,7 @@ async function handleTelegramUpdate(update) {
     await tgCall('sendMessage', {
       chat_id: chatId,
       text: BOT_PASSWORD
-        ? '🔒 Личный бот ASTROSAND. Введите пароль доступа (или 0101 для демо-режима):'
+        ? '🔒 Личный бот ASTROSAND. Введите пароль доступа:'
         : 'Этот бот личный.',
     });
     return;
