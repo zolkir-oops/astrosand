@@ -1427,6 +1427,14 @@ async function startTelegramBot() {
         chat_id: stInit.meta.lastChatId,
         menu_button: { type: 'web_app', text: 'ASTROSAND', web_app: { url: ownerUrl } },
       }).catch(() => {});
+      if (stInit.meta.lastNotifiedWebappUrl !== WEBAPP_URL) {
+        stInit.meta.lastNotifiedWebappUrl = WEBAPP_URL;
+        saveStore(stInit, STATE_FILE);
+        await tgCall('sendMessage', {
+          chat_id: stInit.meta.lastChatId,
+          text: `🌐 Адрес сервера обновился:\n${WEBAPP_URL}\n\nДля команды iPhone (Shortcuts):\n${WEBAPP_URL}/api/capture`,
+        }).catch(() => {});
+      }
     }
   }
   if (PUBLIC_URL) {
