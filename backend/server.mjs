@@ -667,20 +667,60 @@ async function generateSummary(monthKey, formatHint, storeFile = STATE_FILE) {
   const [yy, mm] = monthKey
     ? monthKey.split('-').map(Number)
     : [now.getUTCFullYear(), now.getUTCMonth() + 1];
+  const mPrefix = `${yy}-${pad(mm)}`;
 
-  const evs = (tr.events || []).filter((e) => {
-    const [y, m] = String(e.date || '').split('-').map(Number);
-    return y === yy && m === mm;
-  });
+  const evs = (tr.events || []).filter((e) => String(e.date || '').startsWith(mPrefix));
+  const activeDays = new Set(evs.map((e) => e.date).filter(Boolean)).size;
   const bySphere = {};
   evs.forEach((e) => {
     const sp = (tr.spheres || []).find((s) => s.id === e.sphereId);
     const name = sp ? sp.name : 'Архив';
     bySphere[name] = (bySphere[name] || 0) + 1;
   });
-  const charges = (tr.charges || []).filter((c) => c.date?.startsWith(`${yy}-${pad(mm)}`)).map((c) => c.text);
-  const grat = (tr.gratitude || []).filter((c) => c.date?.startsWith(`${yy}-${pad(mm)}`)).map((c) => c.text);
-  const prevFormats = (tr.summaries || []).slice(-2).map((s) => s.ai?.format).filter(Boolean);
+
+  const habits = (tr.habits || [])
+    .filter((h) => !h.archived)
+    .map((h) => {
+      const days = Object.entries(h.log || {}).reduce(
+        (sum, [dt, v]) => sum + (dt.startsWith(mPrefix) ? Number(v || 0) : 0),
+        0,
+      );
+      return { name: h.name, days: Math.round(days * 10) / 10 };
+    });
+
+  const moodCounts = [0, 0, 0, 0];
+  let moodDays = 0;
+  Object.entries(tr.moods || {}).forEach(([dt, v]) => {
+    if (dt.startsWith(mPrefix) && [0, 1, 2, 3].includes(v)) {
+      moodCounts[v] += 1;
+      moodDays += 1;
+    }
+  });
+
+  const doneTasks = (tr.tasks || [])
+    .filter((t) => t.done && String(t.doneDate || '').startsWith(mPrefix))
+    .slice(0, 15)
+    .map((t) => t.text);
+
+  const charges = (tr.charges || []).filter((c) => String(c.date || '').startsWith(mPrefix)).slice(0, 12).map((c) => c.text);
+  const grat = (tr.gratitude || []).filter((c) => String(c.date || '').startsWith(mPrefix)).slice(0, 12).map((c) => c.text);
+  const creative = (tr.creative || []).filter((c) => String(c.date || '').startsWith(mPrefix)).slice(0, 8).map((c) => c.text);
+  const thoughts = (tr.thoughts || [])
+    .map((th) => ({
+      name: th.text,
+      entries: (Array.isArray(th.entries) ? th.entries : [])
+        .filter((e) => String(e.date || '').startsWith(mPrefix))
+        .slice(-6)
+        .map((e) => e.text),
+    }))
+    .filter((th) => th.entries.length > 0);
+
+  if (!tr.aiSummaries || typeof tr.aiSummaries !== 'object') tr.aiSummaries = {};
+  const prevFormats = Object.values(tr.aiSummaries)
+    .sort((a, b) => String(a.generatedAt || '').localeCompare(String(b.generatedAt || '')))
+    .slice(-2)
+    .map((s) => s.format)
+    .filter(Boolean);
 
   const formats = ['magazine', 'letter', 'contrast', 'moments', 'interview', 'quiet'];
   const chosenFormat = formatHint && formats.includes(formatHint)
@@ -689,28 +729,56 @@ async function generateSummary(monthKey, formatHint, storeFile = STATE_FILE) {
 
   const system = `Ты редактор личного спокойного журнала ASTROSAND.
 Без инфоцыганства, без нравоучений, коротко и тепло, на «ты».
-Выбранный формат: "${chosenFormat}". Не повторяй формулировки прошлых выпусков: ${JSON.stringify(prevFormats)}.
-Верни строго JSON:
+Выбранный формат: "${chosenFormat}". Не повторяй форматы и формулировки прошлых выпусков: ${JSON.stringify(prevFormats)}.
+Опирайся на реальные данные месяца: сферы, привычки, самочувствие, выполненные дела, «заряжает», благодарности, творчество и графы мыслей.
+Верни строго валидный JSON без markdown-обёрток. Внутри текстовых значений используй ТОЛЬКО кавычки-ёлочки «», не используй прямые кавычки ":
 {
   "format": "${chosenFormat}",
   "subtitle": "2-4 слова КАПСОМ, как название главы",
   "blocks": [
-    {"type": "headline", "title": "заголовок", "tag": "подпись", "big": "главная фраза", "p2": "абзац 2", "p3": "абзац 3"},
+    {"type": "headline", "title": "заголовок", "tag": "подпись", "big": "главная фраза (1-2 коротких предложения)", "p2": "абзац 2 (2-3 предложения)", "p3": "абзац 3 (1-2 предложения)"},
+    {"type": "pattern", "text": "одно точное наблюдение по связям привычек, самочувствия и мыслей месяца"},
     {"type": "question", "text": "один честный вопрос на следующий месяц"}
   ]
 }`;
 
   const user = JSON.stringify({
-    month: `${yy}-${pad(mm)}`,
+    month: mPrefix,
     totalEvents: evs.length,
+    activeDays,
     bySphere,
-    charges: charges.slice(0, 12),
-    gratitude: grat.slice(0, 12),
+    habits,
+    mood: { days: moodDays, horror: moodCounts[0], low: moodCounts[1], good: moodCounts[2], great: moodCounts[3] },
+    doneTasks,
+    charges,
+    gratitude: grat,
+    creative,
+    thoughts,
   });
 
-  const out = await callNanoGPT({ model: SUMMARY_MODEL, system, user, temperature: 0.75, maxTokens: 900 });
-  const ai = extractJson(out);
-  return { ok: true, month: `${yy}-${pad(mm)}`, ai };
+  let ai;
+  let lastErr;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const out = await callNanoGPT({ model: SUMMARY_MODEL, system, user, temperature: 0.65, maxTokens: 1800 });
+      ai = extractJson(out);
+      break;
+    } catch (e) {
+      lastErr = e;
+      console.warn(`[summary] attempt ${attempt + 1} failed:`, e.message);
+    }
+  }
+  if (!ai) throw lastErr;
+  const saved = {
+    month: mPrefix,
+    generatedAt: new Date().toISOString(),
+    format: ai.format || chosenFormat,
+    subtitle: String(ai.subtitle || '').trim(),
+    blocks: Array.isArray(ai.blocks) ? ai.blocks : [],
+  };
+  tr.aiSummaries[mPrefix] = saved;
+  saveStore(store, storeFile);
+  return { ok: true, month: mPrefix, ai: saved };
 }
 
 /* ---------------- Telegram Bot + вечерний чек-ин в 23:00 ---------------- */
@@ -1267,12 +1335,14 @@ async function handleTelegramUpdate(update) {
     try {
       const { ai } = await generateSummary(undefined, undefined, targetFile);
       const head = ai.blocks?.find((b) => b.type === 'headline');
+      const pat = ai.blocks?.find((b) => b.type === 'pattern');
       const q = ai.blocks?.find((b) => b.type === 'question');
       const out = [
         `${demoPrefix}${ai.subtitle ? `*${ai.subtitle}*` : 'Итог месяца'}`,
         head?.big,
         head?.p2,
         head?.p3,
+        pat?.text ? `Узор месяца: ${pat.text}` : '',
         q?.text ? `\nВопрос: ${q.text}` : '',
       ].filter(Boolean).join('\n\n');
       await tgCall('sendMessage', { chat_id: chatId, text: out, parse_mode: 'Markdown' });

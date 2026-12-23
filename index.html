@@ -755,7 +755,7 @@ function blank(){
   return {v:1,onboarded:false,name:'',character:false,charIndex:null,createdAt:todayK(),
     spheres:[],habits:[],tasks:[],sheets:[],curSheet:null,
     fields:[{id:'today',name:'СЕГОДНЯ',collapsed:false},{id:'later',name:'ПОТОМ',collapsed:false},{id:'someday',name:'КОГДА-НИБУДЬ',collapsed:false}],
-    brain:[],charges:[],creative:[],gratitude:[],thoughts:[],summaries:[],
+    brain:[],charges:[],creative:[],gratitude:[],thoughts:[],summaries:[],aiSummaries:{},
     boards:[],folders:[],stickers:[],archFolders:[],curBoard:null,
     moods:{},events:[],projects:[],goals:[],directions:[]};
 }
@@ -822,6 +822,7 @@ function load(){
     s.thoughts=s.thoughts.filter(t=>t&&typeof t.text==='string');
     s.thoughts.forEach(t=>{if(!Array.isArray(t.keys))t.keys=[];if(!Array.isArray(t.entries))t.entries=[];if(typeof t.hint!=='string')t.hint='';if(!t.createdAt)t.createdAt=todayK()});
     s.summaries=s.summaries.filter(x=>x&&typeof x.key==='string'&&x.y!==undefined&&x.m!==undefined);
+    if(!s.aiSummaries||typeof s.aiSummaries!=='object')s.aiSummaries={};
     if(!s.moods||typeof s.moods!=='object')s.moods={};
     s.events.forEach(e=>{
       if(e&&typeof e.ref==='string'&&e.sphereId&&(e.ref.indexOf('t:')===0||e.ref.indexOf('s:')===0)&&e.ref.split(':').length===2)e.ref=e.ref+':'+e.sphereId;
@@ -3456,6 +3457,7 @@ function renderSummaryBlock(b,ctx){
   }
   if(b.type==='pattern'){
     const lines=[];
+    if(b.text)lines.push(b.text);
     if(b.moodCorr){
       lines.push('В дни с привычкой «'+b.moodCorr.habit+'» самочувствие в среднем '+(b.moodCorr.better?'выше':'ниже')+' на '+Math.abs(b.moodCorr.diff)+' балла.');
     }
@@ -3463,7 +3465,7 @@ function renderSummaryBlock(b,ctx){
       lines.push('Чаще всего в записях месяца встречалось слово «'+b.wordEcho[0]+'» ('+b.wordEcho[1]+'×).');
     }
     if(!lines.length)return '';
-    return '<div class="fr"><div class="top"><span>УЗОР МЕСЯЦА</span><span class="mt">наблюдение</span></div><div class="prose">'+
+    return '<div class="fr"><div class="top"><span>УЗОР МЕСЯЦА</span><span class="mt">'+(b.ai?'выпуск ИИ':'наблюдение')+'</span></div><div class="prose">'+
       lines.map(l=>'<p>'+esc(l)+'</p>').join('')+
       (b.themes&&b.themes.length>1?'<div class="chips" style="padding:4px 0 0">'+b.themes.slice(0,5).map(([w,c])=>'<span class="chip static">'+esc(w)+' · '+c+'</span>').join('')+'</div>':'')+
       '</div></div>';
@@ -3475,10 +3477,64 @@ function renderSummaryBlock(b,ctx){
   }
   return '';
 }
+let aiSumBusy=false;
+function aiSummaryKey(y,m){return y+'-'+pad(m+1)}
+function aiSummaryFor(y,m){return (S&&S.aiSummaries&&S.aiSummaries[aiSummaryKey(y,m)])||null}
+async function generateAiSummaryFromApp(y,m,fmtId){
+  if(aiSumBusy)return;
+  if(TEST_MODE||DEMO_ENTRY||location.hostname.endsWith('.github.io')){
+    toast('В демо-режиме ИИ отключён · на сервере работает через /summary или эту кнопку');
+    return;
+  }
+  aiSumBusy=true;refresh();
+  const key=aiSummaryKey(y,m);
+  try{
+    const res=await fetch('/api/summary',{
+      method:'POST',
+      headers:syncHeaders(),
+      body:JSON.stringify({month:key,format:fmtId||undefined})
+    });
+    const data=await res.json().catch(()=>({}));
+    if(!res.ok||!data.ok||!data.ai){
+      toast(res.status===401?'Укажи API_TOKEN в настройках':('Ошибка ИИ: '+(data.error||res.status)));
+      return;
+    }
+    if(!S.aiSummaries||typeof S.aiSummaries!=='object')S.aiSummaries={};
+    S.aiSummaries[key]=data.ai;
+    save();
+    toast('Выпуск ИИ обновлён');
+  }catch(e){
+    toast('Нет связи с сервером для ИИ');
+  }finally{
+    aiSumBusy=false;refresh();
+  }
+}
 function summaryBody(ctx){
   const fmt=summaryFormatFor(ctx.y,ctx.m);
   const hk=summaryHooks(ctx);
-  const blocks=buildSummaryBlocks(ctx,fmt,hk);
+  let blocks=buildSummaryBlocks(ctx,fmt,hk);
+  const aiSum=aiSummaryFor(ctx.y,ctx.m);
+  if(aiSum&&Array.isArray(aiSum.blocks)&&aiSum.blocks.length){
+    const aiHead=aiSum.blocks.find(b=>b&&b.type==='headline');
+    const aiPat=aiSum.blocks.find(b=>b&&b.type==='pattern'&&b.text);
+    const aiQ=aiSum.blocks.find(b=>b&&b.type==='question'&&b.text);
+    const genTag=aiSum.generatedAt?('выпуск · '+fmtShort(String(aiSum.generatedAt).slice(0,10))):'выпуск ИИ';
+    if(aiHead){
+      const hi=blocks.findIndex(b=>b.type==='headline');
+      const merged={type:'headline',title:aiHead.title||'ГЛАВНОЕ',tag:genTag,big:aiHead.big||'',p2:aiHead.p2||'',p3:aiHead.p3||''};
+      if(hi>=0)blocks[hi]=merged;else blocks.unshift(merged);
+    }
+    if(aiPat){
+      const pi=blocks.findIndex(b=>b.type==='pattern');
+      if(pi>=0)blocks[pi]=Object.assign({},blocks[pi],{text:aiPat.text,ai:true});
+      else blocks.splice(Math.min(2,blocks.length),0,{type:'pattern',text:aiPat.text,ai:true});
+    }
+    if(aiQ){
+      const qi=blocks.findIndex(b=>b.type==='question');
+      if(qi>=0)blocks[qi]={type:'question',text:aiQ.text,featured:!!blocks[qi].featured};
+      else blocks.push({type:'question',text:aiQ.text});
+    }
+  }
   return blocks.map(b=>renderSummaryBlock(b,ctx)).join('');
 }
 function summaryCompact(ctx){
@@ -3550,8 +3606,11 @@ function viewSummary(){
   const ctx=snap?snapshotCtx(snap):monthCtx(d.getFullYear(),d.getMonth());
   const fmt=summaryFormatFor(ctx.y,ctx.m);
   const hk=summaryHooks(ctx);
-  let h='<div class="fr"><div class="pghd"><span class="pt">ИТОГ</span><span class="pd">'+ctx.monthName+' · '+esc(summarySubtitle(ctx,fmt,hk))+'</span></div>'+
-    '<div class="bar2"><div><span class="mt">Отметок</span> '+ctx.total+'</div><div><span class="mt">Дней</span> '+ctx.days+'</div><div class="grow"></div><button class="rerollbtn" data-a="sum-reroll" title="Сменить формат выпуска">↻ '+esc(fmt.short)+'</button></div>'+
+  const aiSum=aiSummaryFor(ctx.y,ctx.m);
+  let h='<div class="fr"><div class="pghd"><span class="pt">ИТОГ</span><span class="pd">'+ctx.monthName+' · '+esc((aiSum&&aiSum.subtitle)||summarySubtitle(ctx,fmt,hk))+'</span></div>'+
+    '<div class="bar2"><div><span class="mt">Отметок</span> '+ctx.total+'</div><div><span class="mt">Дней</span> '+ctx.days+'</div><div class="grow"></div>'+
+    '<button class="rerollbtn" data-a="sum-ai-gen" data-y="'+ctx.y+'" data-m="'+ctx.m+'" data-f="'+esc(fmt.id)+'"'+(aiSumBusy?' disabled':'')+' style="margin-right:6px">'+(aiSumBusy?'ИИ пишет…':(aiSum?'✦ Обновить ИИ':'✦ Собрать ИИ'))+'</button>'+
+    '<button class="rerollbtn" data-a="sum-reroll" title="Сменить формат выпуска">↻ '+esc(fmt.short)+'</button></div>'+
     '<div class="sumdots">'+(()=>{const dmin=summaryMinOffset(),vals=[];for(let v=Math.max(summaryOffset-1,dmin);v<=Math.min(summaryOffset+1,0);v++)vals.push(v);return vals.map(v=>{const dd=new Date(now.getFullYear(),now.getMonth()+v,1);return '<button class="sumdot'+(summaryOffset===v?' on':'')+'" data-a="sum-month" data-v="'+v+'" aria-label="'+MN[dd.getMonth()]+' '+dd.getFullYear()+'"></button>'}).join('')})()+'</div></div>';
   h+=summaryBody(ctx);
   h+=archSummaries();
@@ -5453,6 +5512,9 @@ document.addEventListener('click',ev=>{
       refresh();toast('Ракурс: '+SUM_FORMATS[summaryFormatIdx].label.toLowerCase());
       break;
     }
+    case 'sum-ai-gen':
+      generateAiSummaryFromApp(Number(el.dataset.y),Number(el.dataset.m),el.dataset.f||'');
+      break;
     case 'sum-to-thought': {
       const q=el.dataset.v||'';if(!q)break;
       if(!Array.isArray(S.thoughts))S.thoughts=[];
