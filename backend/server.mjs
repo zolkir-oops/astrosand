@@ -1548,6 +1548,77 @@ const server = http.createServer(async (req, res) => {
         const result = await generateSummary(body.month, body.format);
         return sendJson(res, 200, result);
       }
+      if (urlPath === '/api/widget' && req.method === 'GET') {
+        const store = loadStore();
+        const tr = store.tracker || {};
+        const now = localNow();
+        const year = now.getUTCFullYear();
+        const monthNum = now.getUTCMonth() + 1;
+        const todayDay = now.getUTCDate();
+        const d = `${year}-${pad(monthNum)}-${pad(todayDay)}`;
+        const mPrefix = `${year}-${pad(monthNum)}`;
+        const daysInMonth = new Date(Date.UTC(year, monthNum, 0)).getUTCDate();
+        const rawDow = new Date(Date.UTC(year, monthNum - 1, 1)).getUTCDay();
+        const firstWeekday = (rawDow + 6) % 7; // 0 = Пн .. 6 = Вс
+        const MONTHS_RU = ['ЯНВАРЬ', 'ФЕВРАЛЬ', 'МАРТ', 'АПРЕЛЬ', 'МАЙ', 'ИЮНЬ', 'ИЮЛЬ', 'АВГУСТ', 'СЕНТЯБРЬ', 'ОКТЯБРЬ', 'НОЯБРЬ', 'ДЕКАБРЬ'];
+        const events = Array.isArray(tr.events) ? tr.events : [];
+        const activeSpheres = (tr.spheres || []).filter((s) => !s.archived);
+        const spheres = activeSpheres.map((s) => {
+          let todayCnt = 0;
+          let monthCnt = 0;
+          for (const ev of events) {
+            if (ev.sphereId !== s.id) continue;
+            if (ev.date === d) todayCnt++;
+            if (String(ev.date || '').startsWith(mPrefix)) monthCnt++;
+          }
+          return { id: s.id, name: s.name, shape: s.shape || 'ci', today: todayCnt, month: monthCnt };
+        });
+        const totalToday = spheres.reduce((a, s) => a + s.today, 0);
+        const totalMonth = spheres.reduce((a, s) => a + s.month, 0);
+        const activeHabits = (tr.habits || []).filter((h) => !h.archived);
+        const habitsDone = activeHabits.filter((h) => h.log && h.log[d]).length;
+        const moods = {};
+        const moodCounts = [0, 0, 0, 0];
+        const rawMoods = tr.moods && typeof tr.moods === 'object' ? tr.moods : {};
+        for (let day = 1; day <= daysInMonth; day++) {
+          const dk = `${mPrefix}-${pad(day)}`;
+          if (rawMoods[dk] !== undefined && rawMoods[dk] !== null) {
+            const lv = Number(rawMoods[dk]);
+            if (lv >= 0 && lv <= 3) {
+              moods[String(day)] = lv;
+              moodCounts[lv]++;
+            }
+          }
+        }
+        const todayMood = rawMoods[d] !== undefined && rawMoods[d] !== null ? Number(rawMoods[d]) : null;
+        const sphereById = Object.fromEntries(activeSpheres.map((s) => [s.id, s.name]));
+        const tasksToday = (tr.tasks || [])
+          .filter((t) => !t.archivedAt && (t.fieldId === 'today' || t.date === d))
+          .slice(0, 8)
+          .map((t) => ({
+            text: String(t.text || '').slice(0, 60),
+            done: !!t.done,
+            sphere: (t.sphereIds && t.sphereIds[0] && sphereById[t.sphereIds[0]]) || '',
+          }));
+        return sendJson(res, 200, {
+          ok: true,
+          date: d,
+          month: mPrefix,
+          monthLabel: `${MONTHS_RU[monthNum - 1]} ${year}`,
+          daysInMonth,
+          firstWeekday,
+          todayDay,
+          todayMood,
+          spheres,
+          totalToday,
+          totalMonth,
+          habitsDone,
+          habitsTotal: activeHabits.length,
+          moods,
+          moodCounts,
+          tasksToday,
+        });
+      }
       return sendJson(res, 404, { ok: false, error: 'not found' });
     }
 
