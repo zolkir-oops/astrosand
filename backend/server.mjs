@@ -363,6 +363,13 @@ async function captureText(text, source = 'api', storeFile = STATE_FILE) {
   const spheres = (tr.spheres || []).filter((s) => !s.archived).map((s) => ({ id: s.id, name: s.name }));
   const fields = (tr.fields || []).map((f) => ({ id: f.id, name: f.name }));
   const tracked = (tr.thoughts || []).map((th) => ({ id: th.id, name: th.text, hint: th.hint || '' }));
+  if (!tracked.some((t) => t.id === 'th-observations' || t.name.toLowerCase() === 'наблюдения')) {
+    tracked.push({
+      id: 'th-observations',
+      name: 'Наблюдения',
+      hint: 'нейтральные личные наблюдения о себе, продуктивности, сне, концентрации и привычках, которые не подходят точно под другие графы',
+    });
+  }
   const habits = (tr.habits || []).filter((h) => !h.archived).map((h) => ({ id: h.id, name: h.name }));
   const activeTasks = (tr.tasks || [])
     .filter((t) => !t.done && !t.archivedAt)
@@ -385,7 +392,7 @@ async function captureText(text, source = 'api', storeFile = STATE_FILE) {
   "doneHabitIds": ["id привычки, которую пользователь выполнил сегодня"],
   "charges": ["${btDesc('charges', 'что зарядило / порадовало')}"],
   "gratitude": ["${btDesc('gratitude', 'благодарность себе или за момент')}"],
-  "creative": [{"text": "${btDesc('creative', 'идея или попытка')}", "value": "что ценного или пусто"}],
+  "creative": [{"text": "${btDesc('creative', 'идея или попытка')}", "value": "краткий вывод, если пользователь его назвал, иначе пустая строка \\"\\""}],
   "trackedHits": [{"thoughtId": "id графы", "text": "короткая суть мысли для этой графы"}],
   "observations": ["личное наблюдение о себе, если ни одна графа из tracked не подошла"],
   "mood": null | 0 | 1 | 2 | 3,
@@ -399,7 +406,7 @@ async function captureText(text, source = 'api', storeFile = STATE_FILE) {
 - mood: 0=ужас, 1=чуть плохо, 2=чуть хорошо, 3=очень хорошо, null=не упомянуто. Ставь mood ТОЛЬКО если пользователь явно говорит о своём самочувствии/настроении (устал, тревожно, ужасно, отлично себя чувствую, классный день). Оценка идеи или вещи («классная идея», «хороший фильм») — это НЕ самочувствие, ставь null.
 - Даты и напоминания: если упомянута дата («сегодня», «завтра» = ${tomorrowStr}, «через N дней» = ${d} + N дней, «на 20-е число») — вычисли точную дату YYYY-MM-DD. Если число месяца уже прошло в текущем месяце (например, сегодня 23-е, а просят «на 20-е»), ставь следующий месяц! Поле remind: true ставь ТОЛЬКО когда пользователь явно просит напомнить («напомни», «уведомление», «поставь напоминание», «будильник»); если просто дата события («на 20-е запланировано ТО») — ставь remind: false. Если дата > ${d}, ставь fieldId: "later"; если дата = ${d}, ставь fieldId: "today".
 - Если пользователь упомянул, что уже сделал какую-то привычку или задачу из списков ниже — добавь её id в doneHabitIds / doneTaskIds (не дублируй в tasks).
-- Графы и наблюдения: если наблюдение точно совпадает по смыслу с hint графы из tracked — клади в trackedHits (не дублируй в observations). Строго проверяй полярность и тему: НИКОГДА не клади позитивное событие («освежило голову», «порадовало») в негативную графу («куда утекает энергия», «негативные мысли») — позитивное клади в charges! Нейтральные бытовые наблюдения о своих привычках, сне, кофе или продуктивности («если не пью кофе после 14:00, быстрее засыпаю») — клади в observations, НЕ в «Куда утекает энергия».
+- Графы и наблюдения: если наблюдение точно совпадает по смыслу с hint графы из tracked — клади в trackedHits (не дублируй в observations). НИКОГДА не притягивай запись за уши в графу просто потому, что она есть в списке — для нейтральных наблюдений о продуктивности, музыке, сне и работе используй th-observations («Наблюдения»). Строго проверяй полярность и тему: НИКОГДА не клади позитивное событие («освежило голову», «порадовало») в негативную графу («куда утекает энергия», «негативные мысли») — позитивное клади в charges! Нейтральные бытовые наблюдения о своих привычках, сне, кофе или продуктивности («если не пью кофе после 14:00, быстрее засыпаю») — клади в th-observations / observations, НЕ в «Куда утекает энергия».
 - Доступные сферы: ${JSON.stringify(spheres)}
 - Доступные поля задач: ${JSON.stringify(fields)}
 - Активные привычки: ${JSON.stringify(habits)}
@@ -590,15 +597,19 @@ async function captureText(text, source = 'api', storeFile = STATE_FILE) {
   if (!bt.creative?.hidden) (Array.isArray(parsed.creative) ? parsed.creative : []).forEach((c) => {
     const tx = String(c?.text || '').trim().slice(0, 200);
     if (!tx) return;
+    let val = String(c?.value || '').trim().slice(0, 200);
+    if (/^(ценное|что ценного|пусто|нет|-|—)$/i.test(val)) val = '';
     const id = uid();
-    tr.creative.push({ id, date: d, text: tx, value: String(c?.value || '').trim().slice(0, 200) });
+    tr.creative.push({ id, date: d, text: tx, value: val });
     undoRec.creativeIds.push(id);
     receiptLines.push(`• ${bt.creative?.name || 'Творчество'}: ${tx}`);
   });
 
   /* Пользовательские графы отслеживания */
   (Array.isArray(parsed.trackedHits) ? parsed.trackedHits : []).forEach((hit) => {
-    const th = (tr.thoughts || []).find((x) => x.id === hit?.thoughtId);
+    const th = hit?.thoughtId === 'th-observations'
+      ? ensureObservationsThought(tr)
+      : (tr.thoughts || []).find((x) => x.id === hit?.thoughtId);
     const tx = String(hit?.text || '').trim().slice(0, 240);
     if (!th || !tx) return;
     if (!Array.isArray(th.entries)) th.entries = [];
