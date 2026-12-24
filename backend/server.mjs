@@ -360,6 +360,10 @@ async function captureText(text, source = 'api', storeFile = STATE_FILE) {
   const weekday = WD_RU[new Date(Date.UTC(dy, dm - 1, dd)).getUTCDay()];
   const tomorrowDate = new Date(Date.UTC(dy, dm - 1, dd + 1));
   const tomorrowStr = `${tomorrowDate.getUTCFullYear()}-${pad(tomorrowDate.getUTCMonth() + 1)}-${pad(tomorrowDate.getUTCDate())}`;
+  const yestDate = new Date(Date.UTC(dy, dm - 1, dd - 1));
+  const yestStr = `${yestDate.getUTCFullYear()}-${pad(yestDate.getUTCMonth() + 1)}-${pad(yestDate.getUTCDate())}`;
+  const beforeYestDate = new Date(Date.UTC(dy, dm - 1, dd - 2));
+  const beforeYestStr = `${beforeYestDate.getUTCFullYear()}-${pad(beforeYestDate.getUTCMonth() + 1)}-${pad(beforeYestDate.getUTCDate())}`;
   const spheres = (tr.spheres || []).filter((s) => !s.archived).map((s) => ({ id: s.id, name: s.name }));
   const fields = (tr.fields || []).map((f) => ({ id: f.id, name: f.name }));
   const tracked = (tr.thoughts || []).map((th) => ({ id: th.id, name: th.text, hint: th.hint || '' }));
@@ -383,10 +387,11 @@ async function captureText(text, source = 'api', storeFile = STATE_FILE) {
   const btDesc = (k, def) => (bt[k]?.hidden ? 'ОТКЛЮЧЕНО (всегда оставляй массив пустым)' : (bt[k]?.hint || def));
 
   const system = `Ты бережный, точный ассистент приложения ASTROSAND.
-Сегодняшняя дата: ${d} (${weekday}). Завтра: ${tomorrowStr}.
+Сегодняшняя дата: ${d} (${weekday}). Вчера: ${yestStr}. Позавчера: ${beforeYestStr}. Завтра: ${tomorrowStr}.
 Пользователь присылает короткую мысль, отчёт о дне или голосовую расшифровку на русском.
 Разложи её строго в JSON без лишнего текста, комментариев и markdown-обёрток:
 {
+  "entryDate": "YYYY-MM-DD или null (ТОЛЬКО если пользователь явно говорит про прошлый день: вчера=${yestStr}, позавчера=${beforeYestStr}, 20 декабря и т.п.; иначе null)",
   "tasks": [{"text": "кратко до 100 симв", "sphereIds": ["id"], "fieldId": "today|later|someday", "date": "YYYY-MM-DD или null", "time": "HH:MM или null", "remind": true|false, "done": false}],
   "doneTaskIds": ["id активной задачи, о выполнении которой сообщил пользователь"],
   "doneHabitIds": ["id привычки, которую пользователь выполнил сегодня"],
@@ -407,6 +412,7 @@ async function captureText(text, source = 'api', storeFile = STATE_FILE) {
 - Даты и напоминания: если упомянута дата («сегодня», «завтра» = ${tomorrowStr}, «через N дней» = ${d} + N дней, «на 20-е число») — вычисли точную дату YYYY-MM-DD. Если число месяца уже прошло в текущем месяце (например, сегодня 23-е, а просят «на 20-е»), ставь следующий месяц! Поле remind: true ставь ТОЛЬКО когда пользователь явно просит напомнить («напомни», «уведомление», «поставь напоминание», «будильник»); если просто дата события («на 20-е запланировано ТО») — ставь remind: false. Если дата > ${d}, ставь fieldId: "later"; если дата = ${d}, ставь fieldId: "today".
 - Если пользователь упомянул, что уже сделал какую-то привычку или задачу из списков ниже — добавь её id в doneHabitIds / doneTaskIds (не дублируй в tasks).
 - Спонтанные уже выполненные события в прошедшем времени (которых нет в списке активных задач — например «сходил с девушкой в бургерную», «погулял в парке», «встретился с другом», «убрался дома»): добавляй в tasks с "done": true, fieldId: "today" и подходящей сферой (Отношения, Отдых, Дом и т.д.) — так событие сразу даст +1 в колесо без висящей открытой задачи! Для планов на будущее («сходить», «купить», «надо») всегда ставь "done": false.
+- Задним числом: если пользователь явно говорит про прошлый день («вчера» = ${yestStr}, «позавчера» = ${beforeYestStr}, «20 декабря», «в понедельник сделал...») — ставь эту прошлую дату в entryDate (YYYY-MM-DD, строго <= ${d}) и в date выполненного события/задачи, чтобы привычка, задача, самочувствие и мысли записались именно за тот день! Для будущих планов («напомни 20-го», «завтра») entryDate оставляй null.
 - Графы и наблюдения: если наблюдение точно совпадает по смыслу с hint графы из tracked — клади в trackedHits (не дублируй в observations). НИКОГДА не притягивай запись за уши в графу просто потому, что она есть в списке — для нейтральных наблюдений о продуктивности, музыке, сне и работе используй th-observations («Наблюдения»). Строго проверяй полярность и тему: НИКОГДА не клади позитивное событие («освежило голову», «порадовало») в негативную графу («куда утекает энергия», «негативные мысли») — позитивное клади в charges! Нейтральные бытовые наблюдения о своих привычках, сне, кофе или продуктивности («если не пью кофе после 14:00, быстрее засыпаю») — клади в th-observations / observations, НЕ в «Куда утекает энергия».
 - Доступные сферы: ${JSON.stringify(spheres)}
 - Доступные поля задач: ${JSON.stringify(fields)}
@@ -455,10 +461,14 @@ async function captureText(text, source = 'api', storeFile = STATE_FILE) {
   const validSpheres = new Set(spheres.map((s) => s.id));
   const validFields = new Set(fields.map((f) => f.id));
 
+  const rawEntryDate = typeof parsed?.entryDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.entryDate.trim()) ? parsed.entryDate.trim() : null;
+  const effDate = rawEntryDate && rawEntryDate <= d ? rawEntryDate : d;
+  const backDateTag = effDate !== d ? ` · ${effDate}` : '';
+
   const undoId = uid();
   const undoRec = {
     storeFile,
-    date: d,
+    date: effDate,
     taskIds: [],
     chargeIds: [],
     gratIds: [],
@@ -467,7 +477,7 @@ async function captureText(text, source = 'api', storeFile = STATE_FILE) {
     doneTaskIds: [],
     doneHabits: [],
     moodChanged: false,
-    prevMood: tr.moods?.[d],
+    prevMood: tr.moods?.[effDate],
   };
   const receiptLines = [];
 
@@ -502,13 +512,16 @@ async function captureText(text, source = 'api', storeFile = STATE_FILE) {
     const sids = (Array.isArray(it.sphereIds) ? it.sphereIds : []).filter((id) => validSpheres.has(id));
     if (!sids.length && spheres[0]) sids.push(spheres[0].id);
     let fid = validFields.has(it.fieldId) ? it.fieldId : (validFields.has('today') ? 'today' : fields[0]?.id || 'later');
-    let rawDate = typeof it.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(it.date.trim()) ? it.date.trim() : null;
-    if (rawDate && rawDate < d) rawDate = bumpPastDate(rawDate);
-    if (rawDate === d && fid === 'later' && validFields.has('today')) fid = 'today';
-    else if (rawDate && rawDate > d && fid === 'today' && validFields.has('later')) fid = 'later';
-    const rawTime = typeof it.time === 'string' && /^\d{2}:\d{2}$/.test(it.time.trim()) ? it.time.trim() : null;
     const isDoneNow = Boolean(it.done);
-    const taskDate = isDoneNow ? d : (rawDate || (fid === 'today' ? d : null));
+    let rawDate = typeof it.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(it.date.trim()) ? it.date.trim() : null;
+    if (!isDoneNow && rawDate && rawDate < d) rawDate = bumpPastDate(rawDate);
+    if (!isDoneNow) {
+      if (rawDate === d && fid === 'later' && validFields.has('today')) fid = 'today';
+      else if (rawDate && rawDate > d && fid === 'today' && validFields.has('later')) fid = 'later';
+    }
+    const rawTime = typeof it.time === 'string' && /^\d{2}:\d{2}$/.test(it.time.trim()) ? it.time.trim() : null;
+    const doneDay = isDoneNow ? (rawDate && rawDate <= d ? rawDate : effDate) : null;
+    const taskDate = isDoneNow ? doneDay : (rawDate || (fid === 'today' ? d : null));
     const isRemind = !isDoneNow && Boolean(it.remind && taskDate);
     const id = uid();
     tr.tasks.push({
@@ -519,7 +532,7 @@ async function captureText(text, source = 'api', storeFile = STATE_FILE) {
       sheetId,
       fieldId: fid,
       done: isDoneNow,
-      doneDate: isDoneNow ? d : null,
+      doneDate: isDoneNow ? doneDay : null,
       hidden: false,
       pos: tr.tasks.length * 10,
       habitId: null,
@@ -537,12 +550,12 @@ async function captureText(text, source = 'api', storeFile = STATE_FILE) {
     if (isDoneNow) {
       tr.events = Array.isArray(tr.events) ? tr.events : [];
       sids.forEach((sid) => {
-        tr.events.push({ id: uid(), date: d, sphereId: sid, type: 'task', ref: `t:${id}:${sid}` });
+        tr.events.push({ id: uid(), date: doneDay, sphereId: sid, type: 'task', ref: `t:${id}:${sid}` });
       });
     }
     undoRec.taskIds.push(id);
     if (isDoneNow) {
-      receiptLines.push(`• Засчитано (+1 · ${sids.map(sphereName).join(', ')}): ${tx}`);
+      receiptLines.push(`• Засчитано (+1 · ${sids.map(sphereName).join(', ')}${doneDay !== d ? ' · ' + doneDay : ''}): ${tx}`);
     } else {
       const metaBits = [sids.map(sphereName).join(', '), fieldName(fid)];
       if (rawDate) metaBits.push(rawDate + (rawTime ? ' ' + rawTime : ''));
@@ -557,16 +570,16 @@ async function captureText(text, source = 'api', storeFile = STATE_FILE) {
     const t = (tr.tasks || []).find((x) => x.id === tid && !x.done && !x.archivedAt);
     if (!t) return;
     t.done = true;
-    t.doneDate = d;
+    t.doneDate = effDate;
     const sids = Array.isArray(t.sphereIds) && t.sphereIds.length ? t.sphereIds : (t.sphereId ? [t.sphereId] : []);
     sids.forEach((sid) => {
       const ref = `t:${t.id}:${sid}`;
       if (!tr.events.some((e) => e.ref === ref)) {
-        tr.events.push({ id: uid(), date: d, sphereId: sid, kind: 'task', ref });
+        tr.events.push({ id: uid(), date: effDate, sphereId: sid, kind: 'task', ref });
       }
     });
     undoRec.doneTaskIds.push(t.id);
-    receiptLines.push(`• Выполнено дело (+1): ${t.text}`);
+    receiptLines.push(`• Выполнено дело (+1${backDateTag}): ${t.text}`);
   });
 
   /* Выполненные привычки */
@@ -575,14 +588,14 @@ async function captureText(text, source = 'api', storeFile = STATE_FILE) {
     const h = (tr.habits || []).find((x) => x.id === hid && !x.archived);
     if (!h) return;
     if (!h.log) h.log = {};
-    if (h.log[d] === 1) return;
-    h.log[d] = 1;
-    const ref = `h:${h.id}:${d}`;
+    if (h.log[effDate] === 1) return;
+    h.log[effDate] = 1;
+    const ref = `h:${h.id}:${effDate}`;
     if (h.sphereId && !tr.events.some((e) => e.ref === ref)) {
-      tr.events.push({ id: uid(), date: d, sphereId: h.sphereId, kind: 'habit', ref });
+      tr.events.push({ id: uid(), date: effDate, sphereId: h.sphereId, kind: 'habit', ref });
     }
-    undoRec.doneHabits.push({ habitId: h.id, date: d });
-    receiptLines.push(`• Привычка (+1 · ${sphereName(h.sphereId)}): ${h.name}`);
+    undoRec.doneHabits.push({ habitId: h.id, date: effDate });
+    receiptLines.push(`• Привычка (+1${h.sphereId ? ' · ' + sphereName(h.sphereId) : ''}${backDateTag}): ${h.name}`);
   });
 
   /* Заряжает */
@@ -590,9 +603,9 @@ async function captureText(text, source = 'api', storeFile = STATE_FILE) {
     const tx = String(c || '').trim().slice(0, 240);
     if (!tx) return;
     const id = uid();
-    tr.charges.push({ id, date: d, text: tx });
+    tr.charges.push({ id, date: effDate, text: tx });
     undoRec.chargeIds.push(id);
-    receiptLines.push(`• ${bt.charges?.name || 'Заряжает'}: ${tx}`);
+    receiptLines.push(`• ${bt.charges?.name || 'Заряжает'}${backDateTag}: ${tx}`);
   });
 
   /* Благодарности */
@@ -600,9 +613,9 @@ async function captureText(text, source = 'api', storeFile = STATE_FILE) {
     const tx = String(g || '').trim().slice(0, 160);
     if (!tx) return;
     const id = uid();
-    tr.gratitude.push({ id, date: d, text: tx });
+    tr.gratitude.push({ id, date: effDate, text: tx });
     undoRec.gratIds.push(id);
-    receiptLines.push(`• ${bt.gratitude?.name || 'Благодарность'}: ${tx}`);
+    receiptLines.push(`• ${bt.gratitude?.name || 'Благодарность'}${backDateTag}: ${tx}`);
   });
 
   /* Творчество */
@@ -612,9 +625,9 @@ async function captureText(text, source = 'api', storeFile = STATE_FILE) {
     let val = String(c?.value || '').trim().slice(0, 200);
     if (/^(ценное|что ценного|пусто|нет|-|—)$/i.test(val)) val = '';
     const id = uid();
-    tr.creative.push({ id, date: d, text: tx, value: val });
+    tr.creative.push({ id, date: effDate, text: tx, value: val });
     undoRec.creativeIds.push(id);
-    receiptLines.push(`• ${bt.creative?.name || 'Творчество'}: ${tx}`);
+    receiptLines.push(`• ${bt.creative?.name || 'Творчество'}${backDateTag}: ${tx}`);
   });
 
   /* Пользовательские графы отслеживания */
@@ -626,9 +639,9 @@ async function captureText(text, source = 'api', storeFile = STATE_FILE) {
     if (!th || !tx) return;
     if (!Array.isArray(th.entries)) th.entries = [];
     const entryId = uid();
-    th.entries.push({ id: entryId, date: d, text: tx, source: 'ai' });
+    th.entries.push({ id: entryId, date: effDate, text: tx, source: 'ai' });
     undoRec.trackedEntries.push({ thoughtId: th.id, entryId });
-    receiptLines.push(`• Графа «${th.text}»: ${tx}`);
+    receiptLines.push(`• Графа «${th.text}»${backDateTag}: ${tx}`);
   });
 
   /* Страховочная графа «Наблюдения» (если не подошла ни одна графа) */
@@ -637,17 +650,17 @@ async function captureText(text, source = 'api', storeFile = STATE_FILE) {
     if (!tx) return;
     const obsTh = ensureObservationsThought(tr);
     const entryId = uid();
-    obsTh.entries.push({ id: entryId, date: d, text: tx, source: 'ai' });
+    obsTh.entries.push({ id: entryId, date: effDate, text: tx, source: 'ai' });
     undoRec.trackedEntries.push({ thoughtId: obsTh.id, entryId });
-    receiptLines.push(`• Графа «${obsTh.text}»: ${tx}`);
+    receiptLines.push(`• Графа «${obsTh.text}»${backDateTag}: ${tx}`);
   });
 
   /* Самочувствие */
   if ([0, 1, 2, 3].includes(parsed.mood)) {
     if (!tr.moods || typeof tr.moods !== 'object') tr.moods = {};
-    tr.moods[d] = parsed.mood;
+    tr.moods[effDate] = parsed.mood;
     undoRec.moodChanged = true;
-    receiptLines.push(`• Самочувствие: ${MLAB[parsed.mood]}`);
+    receiptLines.push(`• Самочувствие${backDateTag}: ${MLAB[parsed.mood]}`);
   }
 
   const hasChanges = receiptLines.length > 0;

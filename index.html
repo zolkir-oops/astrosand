@@ -4742,17 +4742,28 @@ function quickEventModal(preSphereId){
   if(!spheres.length){toast('Сначала создай сферу');return}
   let selSp=preSphereId&&spheres.some(s=>s.id===preSphereId)?preSphereId:spheres[0].id;
   let selDir=null;
+  let selDate=todayK();
   const {sheet,close}=openModal('<div></div>');
   function draw(){
     const sdirs=dirsForSphere(selSp);
     if(selDir&&!sdirs.some(d=>d.id===selDir))selDir=null;
     const prevTxt=sheet.querySelector('#qeTxt')?sheet.querySelector('#qeTxt').value:'';
+    const tk=todayK(),yk=backK(1),byk=backK(2);
     sheet.innerHTML='<h3>БЫСТРОЕ СОБЫТИЕ</h3>'+
-      '<p class="note">Для спонтанных дел, которые ты уже сделал (например, «Сходили с девушкой в бургерную»). Сразу даст +1 в колесо, не засоряя список задач.</p>'+
+      '<p class="note">Для спонтанных дел, которые ты уже сделал (можно и задним числом). Сразу даст +1 в колесо, не засоряя список задач.</p>'+
       '<label>Что сделал</label><input type="text" id="qeTxt" maxlength="100" placeholder="например, Сходили в бургерную" value="'+esc(prevTxt)+'">'+
+      '<label>Дата</label><div class="sphchips" id="qeDates"><button type="button" data-dt="'+tk+'" class="'+(selDate===tk?'on':'')+'">Сегодня</button><button type="button" data-dt="'+yk+'" class="'+(selDate===yk?'on':'')+'">Вчера</button><button type="button" data-dt="'+byk+'" class="'+(selDate===byk?'on':'')+'">Позавчера</button></div>'+
+      '<input type="date" id="qeDateIn" max="'+tk+'" value="'+selDate+'" style="margin-top:6px">'+
       '<label>Сфера</label><div class="sphchips" id="qeSp">'+spheres.map(s=>'<button type="button" data-sp="'+s.id+'" class="'+(selSp===s.id?'on':'')+'">'+shapeSVG(s.shape,11)+'<span>'+esc(s.name)+'</span></button>').join('')+'</div>'+
       (sdirs.length?'<label>Направление · необязательно</label><div class="sphchips" id="qeDir"><button type="button" data-dr="" class="'+(!selDir?'on':'')+'">Без направления</button>'+sdirs.map(d=>'<button type="button" data-dr="'+d.id+'" class="'+(selDir===d.id?'on':'')+'">'+esc(d.name)+'</button>').join('')+'</div>':'')+
       '<div class="row2"><button id="qeCancel">Отмена</button><button class="pri" id="qeOk">Засчитать +1</button></div>';
+    sheet.querySelector('#qeDates').addEventListener('click',ev=>{
+      const b=ev.target.closest('[data-dt]');if(!b)return;
+      selDate=b.dataset.dt;draw();
+    });
+    sheet.querySelector('#qeDateIn').addEventListener('change',ev=>{
+      if(ev.target.value&&ev.target.value<=tk){selDate=ev.target.value;draw();}
+    });
     sheet.querySelector('#qeSp').addEventListener('click',ev=>{
       const b=ev.target.closest('[data-sp]');if(!b)return;
       selSp=b.dataset.sp;draw();
@@ -4766,14 +4777,14 @@ function quickEventModal(preSphereId){
     sheet.querySelector('#qeOk').onclick=()=>{
       const txt=sheet.querySelector('#qeTxt').value.trim();
       if(!txt){toast('Напиши, что сделал');return}
-      const d=todayK();
+      const d=selDate||todayK();
       const t={id:uid(),text:txt,fieldId:defaultFieldId(),sheetId:S.curSheet,sphereId:selSp,sphereIds:[selSp],directionId:selDir,done:true,doneDate:d,date:d,createdAt:d,subs:[]};
       S.tasks.push(t);
       addTaskEvents(t,'task',d);
       queueWheelRipple(selSp);
       sphereReact([selSp]);
       save();close();refresh();
-      toast('+1 · '+sphereName(selSp)+' · засчитано');
+      toast('+1 · '+sphereName(selSp)+(d!==todayK()?' · '+fmtShort(d):'')+' · засчитано');
     };
   }
   draw();
