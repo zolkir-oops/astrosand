@@ -387,7 +387,7 @@ async function captureText(text, source = 'api', storeFile = STATE_FILE) {
 Пользователь присылает короткую мысль, отчёт о дне или голосовую расшифровку на русском.
 Разложи её строго в JSON без лишнего текста, комментариев и markdown-обёрток:
 {
-  "tasks": [{"text": "кратко до 100 симв", "sphereIds": ["id"], "fieldId": "today|later|someday", "date": "YYYY-MM-DD или null", "time": "HH:MM или null", "remind": true|false}],
+  "tasks": [{"text": "кратко до 100 симв", "sphereIds": ["id"], "fieldId": "today|later|someday", "date": "YYYY-MM-DD или null", "time": "HH:MM или null", "remind": true|false, "done": false}],
   "doneTaskIds": ["id активной задачи, о выполнении которой сообщил пользователь"],
   "doneHabitIds": ["id привычки, которую пользователь выполнил сегодня"],
   "charges": ["${btDesc('charges', 'что зарядило / порадовало')}"],
@@ -406,6 +406,7 @@ async function captureText(text, source = 'api', storeFile = STATE_FILE) {
 - mood: 0=ужас, 1=чуть плохо, 2=чуть хорошо, 3=очень хорошо, null=не упомянуто. Ставь mood ТОЛЬКО если пользователь явно говорит о своём самочувствии/настроении (устал, тревожно, ужасно, отлично себя чувствую, классный день). Оценка идеи или вещи («классная идея», «хороший фильм») — это НЕ самочувствие, ставь null.
 - Даты и напоминания: если упомянута дата («сегодня», «завтра» = ${tomorrowStr}, «через N дней» = ${d} + N дней, «на 20-е число») — вычисли точную дату YYYY-MM-DD. Если число месяца уже прошло в текущем месяце (например, сегодня 23-е, а просят «на 20-е»), ставь следующий месяц! Поле remind: true ставь ТОЛЬКО когда пользователь явно просит напомнить («напомни», «уведомление», «поставь напоминание», «будильник»); если просто дата события («на 20-е запланировано ТО») — ставь remind: false. Если дата > ${d}, ставь fieldId: "later"; если дата = ${d}, ставь fieldId: "today".
 - Если пользователь упомянул, что уже сделал какую-то привычку или задачу из списков ниже — добавь её id в doneHabitIds / doneTaskIds (не дублируй в tasks).
+- Спонтанные уже выполненные события в прошедшем времени (которых нет в списке активных задач — например «сходил с девушкой в бургерную», «погулял в парке», «встретился с другом», «убрался дома»): добавляй в tasks с "done": true, fieldId: "today" и подходящей сферой (Отношения, Отдых, Дом и т.д.) — так событие сразу даст +1 в колесо без висящей открытой задачи! Для планов на будущее («сходить», «купить», «надо») всегда ставь "done": false.
 - Графы и наблюдения: если наблюдение точно совпадает по смыслу с hint графы из tracked — клади в trackedHits (не дублируй в observations). НИКОГДА не притягивай запись за уши в графу просто потому, что она есть в списке — для нейтральных наблюдений о продуктивности, музыке, сне и работе используй th-observations («Наблюдения»). Строго проверяй полярность и тему: НИКОГДА не клади позитивное событие («освежило голову», «порадовало») в негативную графу («куда утекает энергия», «негативные мысли») — позитивное клади в charges! Нейтральные бытовые наблюдения о своих привычках, сне, кофе или продуктивности («если не пью кофе после 14:00, быстрее засыпаю») — клади в th-observations / observations, НЕ в «Куда утекает энергия».
 - Доступные сферы: ${JSON.stringify(spheres)}
 - Доступные поля задач: ${JSON.stringify(fields)}
@@ -506,8 +507,9 @@ async function captureText(text, source = 'api', storeFile = STATE_FILE) {
     if (rawDate === d && fid === 'later' && validFields.has('today')) fid = 'today';
     else if (rawDate && rawDate > d && fid === 'today' && validFields.has('later')) fid = 'later';
     const rawTime = typeof it.time === 'string' && /^\d{2}:\d{2}$/.test(it.time.trim()) ? it.time.trim() : null;
-    const taskDate = rawDate || (fid === 'today' ? d : null);
-    const isRemind = Boolean(it.remind && taskDate);
+    const isDoneNow = Boolean(it.done);
+    const taskDate = isDoneNow ? d : (rawDate || (fid === 'today' ? d : null));
+    const isRemind = !isDoneNow && Boolean(it.remind && taskDate);
     const id = uid();
     tr.tasks.push({
       id,
@@ -516,8 +518,8 @@ async function captureText(text, source = 'api', storeFile = STATE_FILE) {
       sphereIds: sids,
       sheetId,
       fieldId: fid,
-      done: false,
-      doneDate: null,
+      done: isDoneNow,
+      doneDate: isDoneNow ? d : null,
       hidden: false,
       pos: tr.tasks.length * 10,
       habitId: null,
@@ -532,11 +534,21 @@ async function captureText(text, source = 'api', storeFile = STATE_FILE) {
       stageId: null,
       source,
     });
+    if (isDoneNow) {
+      tr.events = Array.isArray(tr.events) ? tr.events : [];
+      sids.forEach((sid) => {
+        tr.events.push({ id: uid(), date: d, sphereId: sid, type: 'task', ref: `t:${id}:${sid}` });
+      });
+    }
     undoRec.taskIds.push(id);
-    const metaBits = [sids.map(sphereName).join(', '), fieldName(fid)];
-    if (rawDate) metaBits.push(rawDate + (rawTime ? ' ' + rawTime : ''));
-    if (isRemind) metaBits.push('🔔');
-    receiptLines.push(`• Задачи (${metaBits.join(' · ')}): ${tx}`);
+    if (isDoneNow) {
+      receiptLines.push(`• Засчитано (+1 · ${sids.map(sphereName).join(', ')}): ${tx}`);
+    } else {
+      const metaBits = [sids.map(sphereName).join(', '), fieldName(fid)];
+      if (rawDate) metaBits.push(rawDate + (rawTime ? ' ' + rawTime : ''));
+      if (isRemind) metaBits.push('🔔');
+      receiptLines.push(`• Задачи (${metaBits.join(' · ')}): ${tx}`);
+    }
   });
 
   /* Выполненные задачи */

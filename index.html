@@ -753,7 +753,7 @@ const PERIOD_STAT={day:'за день',month:'за месяц',q:'за 3 мес�
 
 function blank(){
   return {v:1,onboarded:false,name:'',character:false,charIndex:null,createdAt:todayK(),
-    spheres:[],habits:[],tasks:[],sheets:[],curSheet:null,
+    spheres:[],habits:[],habitGroups:[],tasks:[],sheets:[],curSheet:null,
     fields:[{id:'today',name:'СЕГОДНЯ',collapsed:false},{id:'later',name:'ПОТОМ',collapsed:false},{id:'someday',name:'КОГДА-НИБУДЬ',collapsed:false}],
     brain:[],charges:[],creative:[],gratitude:[],thoughts:[],summaries:[],aiSummaries:{},
     boards:[],folders:[],stickers:[],archFolders:[],curBoard:null,
@@ -824,6 +824,7 @@ function load(){
     s.summaries=s.summaries.filter(x=>x&&typeof x.key==='string'&&x.y!==undefined&&x.m!==undefined);
     if(!s.aiSummaries||typeof s.aiSummaries!=='object')s.aiSummaries={};
     if(!s.moods||typeof s.moods!=='object')s.moods={};
+    if(!Array.isArray(s.habitGroups))s.habitGroups=[];
     s.events.forEach(e=>{
       if(e&&typeof e.ref==='string'&&e.sphereId&&(e.ref.indexOf('t:')===0||e.ref.indexOf('s:')===0)&&e.ref.split(':').length===2)e.ref=e.ref+':'+e.sphereId;
     });
@@ -1395,22 +1396,26 @@ function prepDisc(){
   discVals=v.map(x=>step10(Math.min(1,x/10)));
 }
 function prepHabits(){
-  const hs=S.habits.filter(h=>!h.archived);
-  hItems=hs.map(h=>({id:h.id,name:h.name}));
-  hDayVals=hs.map(h=>step10(habitVal(h,todayK())));
-  const now=new Date(),dim=now.getDate();
-  hMonVals=hs.map(h=>{
+  const rawHs=S.habits.filter(h=>!h.archived);
+  const grps=Array.isArray(S.habitGroups)?S.habitGroups:[];
+  const ordered=[];
+  grps.forEach(g=>{
+    rawHs.filter(h=>h.groupId===g.id).forEach(h=>ordered.push({h,g}));
+  });
+  rawHs.filter(h=>!h.groupId||!grps.some(g=>g.id===h.groupId)).forEach(h=>ordered.push({h,g:null}));
+  hItems=ordered.map(({h,g})=>({id:h.id,name:g?(g.name.slice(0,5)+'·'+h.name):h.name,groupId:g?g.id:null}));
+  hDayVals=ordered.map(({h})=>step10(habitVal(h,todayK())));
+  const now=new Date(),y=now.getFullYear(),m=now.getMonth(),dimFull=daysInMonth(y,m),dimCur=now.getDate();
+  hMonVals=ordered.map(({h})=>{
     let n=0;
-    for(let d=1;d<=dim;d++){
-      const k=now.getFullYear()+'-'+pad(now.getMonth()+1)+'-'+pad(d);
+    for(let d=1;d<=dimCur;d++){
+      const k=y+'-'+pad(m+1)+'-'+pad(d);
       n+=habitVal(h,k);
     }
-    return step10(n/Math.max(1,now.getDate()));
+    return step10(n/Math.max(1,dimFull));
   });
-  hQVals=hs.map(h=>{
-    const r=periodRange('q'),elapsed=Math.max(1,daysAgo(r.from)+1);
-    return step10(habitRangeSum(h,r.from,r.to)/elapsed);
-  });
+  const qFrom=backK(89),qTo=todayK();
+  hQVals=ordered.map(({h})=>step10(habitRangeSum(h,qFrom,qTo)/90));
 }
 
 /* ================= действия ================= */
@@ -1540,11 +1545,13 @@ function toggleHabit(id,date,triggerEl){
       sids.forEach(sid=>queueWheelRipple(sid));
       sphereReact(sids,triggerEl);
       toast('+1 · '+(sphereReactSummary(sids)||taskSpheresLabel(linked))+' · задача закрыта');
-    }else{
+    }else if(h.sphereId){
       addEvent(h.sphereId,'habit','h:'+h.id+':'+date,date);
       queueWheelRipple(h.sphereId);
       sphereReact([h.sphereId],triggerEl);
       toast('+1 · '+(sphereReactSummary([h.sphereId])||sphereName(h.sphereId)));
+    }else{
+      toast('✓ '+h.name);
     }
   }else if(cur===1){
     h.log[date]=0.5;
@@ -2041,13 +2048,15 @@ function taskModal(id){
 function habitModal(id){
   const h=id?habitById(id):null;
   const spheres=activeSpheres();
-  if(!spheres.length){toast('Сначала создай сферу');return}
+  const grps=Array.isArray(S.habitGroups)?S.habitGroups:[];
   const {sheet,close}=openModal(
     '<h3>'+(h?'ПРИВЫЧКА':'НОВАЯ ПРИВЫЧКА')+'</h3>'+
     '<label>Название</label>'+
     '<input type="text" id="hbName" maxlength="18" placeholder="например, Вода" value="'+(h?esc(h.name):'')+'">'+
-    '<label>Сфера</label>'+
-    '<select id="hbSp">'+spheres.map(s=>'<option value="'+s.id+'" '+(h&&h.sphereId===s.id?'selected':'')+'>'+esc(s.name)+'</option>').join('')+'</select>'+
+    '<label>Сфера · необязательно</label>'+
+    '<select id="hbSp"><option value="" '+(!h||!h.sphereId?'selected':'')+'>Без сферы</option>'+spheres.map(s=>'<option value="'+s.id+'" '+(h&&h.sphereId===s.id?'selected':'')+'>'+esc(s.name)+'</option>').join('')+'</select>'+
+    '<label>Группа привычек · необязательно</label>'+
+    '<select id="hbGrp"><option value="" '+(!h||!h.groupId?'selected':'')+'>Без группы</option>'+grps.map(g=>'<option value="'+g.id+'" '+(h&&h.groupId===g.id?'selected':'')+'>'+esc(g.name)+'</option>').join('')+'</select>'+
     '<div class="row2"><button id="hbCancel">Отмена</button><button class="pri" id="hbOk">Сохранить</button></div>'+
     (h?'<button class="danger" id="hbArch">Убрать привычку</button>':'')
   );
@@ -2057,9 +2066,10 @@ function habitModal(id){
     if(!v){toast('Введи название');return}
     const dup=S.habits.some(x=>!x.archived&&(!h||x.id!==h.id)&&x.name.trim().toLowerCase()===v.toLowerCase());
     if(dup){toast('Такая привычка уже есть');return}
-    const sp=sheet.querySelector('#hbSp').value;
-    if(h){h.name=v;h.sphereId=sp}
-    else S.habits.push({id:uid(),name:v,sphereId:sp,log:{},archived:false});
+    const sp=sheet.querySelector('#hbSp').value||null;
+    const grp=sheet.querySelector('#hbGrp').value||null;
+    if(h){h.name=v;h.sphereId=sp;h.groupId=grp}
+    else S.habits.push({id:uid(),name:v,sphereId:sp,groupId:grp,log:{},archived:false});
     save();close();refresh();toast(h?'Привычка обновлена':'Привычка добавлена');
   };
   if(h){
@@ -2773,7 +2783,9 @@ function viewSpheres(){
   h+='<div class="fr" id="discCard"><div class="top"><span>КОЛЕСО · '+PERIOD_SHORT[spherePeriod]+'</span><span class="mt" id="focTxt">'+(selSphere?'▸ '+esc(sphereName(selSphere)):'все сферы')+'</span></div>'+
     '<div class="sph" id="discSlot"></div>'+
     periodPager()+
-    '<div class="stats"><div>Плюсов '+PERIOD_STAT[spherePeriod]+'<b>'+pSum+'</b>'+(archPSum?'<small class="stsub">+'+archPSum+' в архиве</small>':'')+'</div><div>Сегодня<b>'+tp+'</b>'+(archTp?'<small class="stsub">+'+archTp+' в архиве</small>':'')+'</div><div>Всего<b>'+all+'</b>'+(archAll?'<small class="stsub">+'+archAll+' в архиве</small>':'')+'</div></div><div id="sphOpen">'+sphOpenHTML()+'</div></div>';
+    '<div class="stats"><div>Плюсов '+PERIOD_STAT[spherePeriod]+'<b>'+pSum+'</b>'+(archPSum?'<small class="stsub">+'+archPSum+' в архиве</small>':'')+'</div><div>Сегодня<b>'+tp+'</b>'+(archTp?'<small class="stsub">+'+archTp+' в архиве</small>':'')+'</div><div>Всего<b>'+all+'</b>'+(archAll?'<small class="stsub">+'+archAll+' в архиве</small>':'')+'</div></div>'+
+    '<button class="addbtn" style="border-top:1px solid var(--ln2)" data-a="quick-event">+ СОБЫТИЕ (УЖЕ СДЕЛАЛ)</button>'+
+    '<div id="sphOpen">'+sphOpenHTML()+'</div></div>';
   h+=goalsBlock();
   h+=moodChartCard();
   h+='<div class="fr"><div class="top"><span>СФЕРЫ</span><span class="mt">'+PERIOD_SHORT[spherePeriod].toLowerCase()+' · всего</span></div>';
@@ -2807,8 +2819,9 @@ function fragHTML(t){
   '</div>';
 }
 function viewArchiveTasksPage(){
-  return '<div class="fr"><div class="pghd"><span class="pt">АРХИВ ЗАДАЧ</span><span class="pd">'+S.tasks.filter(t=>isTaskArchived(t)).length+' в архиве</span></div>'+
-    '<div class="bar2"><div class="grow"></div><button class="ghostbar" data-a="all-sheets">ЛИСТЫ →</button><button class="ghostbar" data-a="tasks-sheet">← К ЗАДАЧАМ</button></div></div>'+archTasks();
+  const cnt=S.tasks.filter(t=>isTaskArchived(t)).length;
+  return segTasks()+'<div class="fr"><div class="pghd"><span class="pt">АРХИВ ЗАДАЧ</span><span class="pd">'+cnt+' в архиве</span></div>'+
+    '<div class="bar2"><div class="grow"></div>'+(cnt?'<button class="ghostbar" data-a="arch-clear">ОЧИСТИТЬ АРХИВ</button>':'')+'<button class="ghostbar" data-a="all-sheets">ЛИСТЫ →</button></div></div>'+archTasks();
 }
 function viewArchiveSheetsPage(){
   const n=S.sheets.filter(s=>s.archivedAt).length;
@@ -3121,10 +3134,20 @@ function viewHabits(){
   let h='<div class="fr"><div class="pghd"><span class="pt">ПРИВЫЧКИ</span><span class="pd">сегодня '+doneFull+' из '+hs.length+(doneHalf?' · ½ '+doneHalf:'')+'</span></div></div>';
   h+=moodBar();
   h+='<div id="habWrap">'+pager()+habitWheel(kind);
-  h+='<div class="fr"><div class="top"><span>СПИСОК · '+periodLabel.toUpperCase()+'</span><span class="mt">'+hs.length+'</span></div>';
-  hs.forEach(hb=>{h+=habitCard(hb,kind)});
-  if(!hs.length)h+='<div class="empty">Привычек нет</div>';
-  h+='<button class="addbtn" data-a="habit-add">+ ПРИВЫЧКА</button></div>';
+  const hgrps=Array.isArray(S.habitGroups)?S.habitGroups:[];
+  hgrps.forEach(g=>{
+    const list=hs.filter(hb=>hb.groupId===g.id);
+    const gDone=list.filter(hb=>habitVal(hb,todayK())>=1).length;
+    h+='<div class="fr"><div class="top"><span>'+esc(g.name).toUpperCase()+'</span><span class="mt" style="display:flex;align-items:center;gap:8px">сегодня '+gDone+'/'+list.length+'<button type="button" class="linkbtn" data-a="hgrp-edit" data-id="'+g.id+'">✎</button></span></div>';
+    if(list.length)list.forEach(hb=>{h+=habitCard(hb,kind)});
+    else h+='<div class="empty" style="padding:12px">В группе пока нет привычек · назначь в карточке привычки</div>';
+    h+='</div>';
+  });
+  const freeHs=hs.filter(hb=>!hb.groupId||!hgrps.some(g=>g.id===hb.groupId));
+  h+='<div class="fr"><div class="top"><span>'+(hgrps.length?'ОСТАЛЬНЫЕ ПРИВЫЧКИ':'СПИСОК')+' · '+periodLabel.toUpperCase()+'</span><span class="mt">'+freeHs.length+'</span></div>';
+  freeHs.forEach(hb=>{h+=habitCard(hb,kind)});
+  if(!freeHs.length&&!hgrps.length)h+='<div class="empty">Привычек нет</div>';
+  h+='<div style="display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--ln2)"><button class="addbtn" style="border-top:0;border-right:1px solid var(--ln2)" data-a="habit-add">+ ПРИВЫЧКА</button><button class="addbtn" style="border-top:0" data-a="hgrp-add">+ ГРУППА</button></div></div>';
   h+='</div>';
   const hgoals=habitGoals();
   h+='<div class="fr"><div class="top"><span>ЦЕЛИ ПРИВЫЧЕК</span><span class="mt">'+hgoals.length+'</span></div>'+
@@ -4388,10 +4411,16 @@ function openItemMenu(kind,id){
   }else if(kind==='note'){
     const p=projOpen?projectById(projOpen):null;if(!p)return;
     const nt=(p.notes||[]).find(n=>n.id===id);if(!nt)return;
-    itemMenu('Заметка',[
-      {label:'→ В ДЕЛА · выбрать поле',act:()=>noteToFieldModal(p.id,id)},
-      {label:'Убрать заметку',act:()=>confirmSheet('УБРАТЬ ЗАМЕТКУ','«'+nt.text+'» пропадёт из проекта.','Убрать',()=>{p.notes=p.notes.filter(x=>x.id!==id);save();refresh();toast('Заметка убрана')})}
-    ]);
+    const ngrps=Array.isArray(p.noteGroups)?p.noteGroups:[];
+    const items=[{label:'→ В ДЕЛА · выбрать поле',act:()=>noteToFieldModal(p.id,id)}];
+    if(ngrps.length){
+      items.push({label:'Сменить группу',act:()=>{
+        const {sheet,close}=openModal('<h3>ГРУППА ЗАМЕТКИ</h3><div class="colbtns"><button data-g="">Без группы</button>'+ngrps.map(g=>'<button data-g="'+g.id+'">'+esc(g.name)+'</button>').join('')+'</div>');
+        sheet.addEventListener('click',ev=>{const b=ev.target.closest('[data-g]');if(!b)return;nt.groupId=b.dataset.g||null;save();close();refresh();toast('Группа обновлена')});
+      }});
+    }
+    items.push({label:'Убрать заметку',act:()=>confirmSheet('УБРАТЬ ЗАМЕТКУ','«'+nt.text+'» пропадёт из проекта.','Убрать',()=>{p.notes=p.notes.filter(x=>x.id!==id);save();refresh();toast('Заметка убрана')})});
+    itemMenu('Заметка',items);
   }else if(kind==='task'){
     const t=taskById(id);if(!t)return;
     const moveLbl=(tab==='tasks'&&tasksView==='sheet')?'Сменить поле':'Перенести в задачи · выбрать поле';
@@ -4651,9 +4680,109 @@ function brainAddSticker(boardId,text){
   try{localStorage.setItem(BRAIN_KEY,JSON.stringify(d))}catch(e){return {ok:false}}
   return {ok:true};
 }
+function habitGroupModal(id){
+  S.habitGroups=Array.isArray(S.habitGroups)?S.habitGroups:[];
+  const g=id?S.habitGroups.find(x=>x.id===id):null;
+  const {sheet,close}=openModal(
+    '<h3>'+(g?'ГРУППА ПРИВЫЧЕК':'НОВАЯ ГРУППА ПРИВЫЧЕК')+'</h3>'+
+    '<label>Название</label><input type="text" id="hgName" maxlength="24" placeholder="например, Тело / Йога" value="'+(g?esc(g.name):'')+'">'+
+    '<div class="row2"><button id="hgCancel">Отмена</button><button class="pri" id="hgOk">Сохранить</button></div>'+
+    (g?'<button class="danger" id="hgDel">Удалить группу</button>':'')
+  );
+  sheet.querySelector('#hgCancel').onclick=close;
+  sheet.querySelector('#hgOk').onclick=()=>{
+    const v=sheet.querySelector('#hgName').value.trim();
+    if(!v){toast('Введи название');return}
+    if(g)g.name=v;
+    else S.habitGroups.push({id:uid(),name:v});
+    save();close();refresh();toast(g?'Группа обновлена':'Группа создана');
+  };
+  const del=sheet.querySelector('#hgDel');
+  if(del)del.onclick=()=>{
+    close();
+    confirmSheet('УДАЛИТЬ ГРУППУ','Группа «'+g.name+'» исчезнет, а сами привычки останутся в общем списке.','Удалить',()=>{
+      S.habits.forEach(h=>{if(h.groupId===g.id)h.groupId=null});
+      S.habitGroups=S.habitGroups.filter(x=>x.id!==g.id);
+      save();refresh();toast('Группа удалена');
+    });
+  };
+  setTimeout(()=>{const i=sheet.querySelector('#hgName');if(i)i.focus()},60);
+}
+function noteGroupModal(pid,gid){
+  const p=projectById(pid);if(!p)return;
+  p.noteGroups=Array.isArray(p.noteGroups)?p.noteGroups:[];
+  const g=gid?p.noteGroups.find(x=>x.id===gid):null;
+  const {sheet,close}=openModal(
+    '<h3>'+(g?'ГРУППА ЗАМЕТОК':'НОВАЯ ГРУППА ЗАМЕТОК')+'</h3>'+
+    '<label>Название</label><input type="text" id="ngName" maxlength="28" placeholder="например, Идеи / Ссылки" value="'+(g?esc(g.name):'')+'">'+
+    '<div class="row2"><button id="ngCancel">Отмена</button><button class="pri" id="ngOk">Сохранить</button></div>'+
+    (g?'<button class="danger" id="ngDel">Удалить группу</button>':'')
+  );
+  sheet.querySelector('#ngCancel').onclick=close;
+  sheet.querySelector('#ngOk').onclick=()=>{
+    const v=sheet.querySelector('#ngName').value.trim();
+    if(!v){toast('Введи название');return}
+    if(g)g.name=v;
+    else p.noteGroups.push({id:uid(),name:v,collapsed:false});
+    save();close();refresh();toast(g?'Группа обновлена':'Группа создана');
+  };
+  const del=sheet.querySelector('#ngDel');
+  if(del)del.onclick=()=>{
+    close();
+    confirmSheet('УДАЛИТЬ ГРУППУ','Группа «'+g.name+'» исчезнет, а заметки останутся в проекте без группы.','Удалить',()=>{
+      (p.notes||[]).forEach(n=>{if(n.groupId===g.id)n.groupId=null});
+      p.noteGroups=p.noteGroups.filter(x=>x.id!==g.id);
+      save();refresh();toast('Группа удалена');
+    });
+  };
+  setTimeout(()=>{const i=sheet.querySelector('#ngName');if(i)i.focus()},60);
+}
+function quickEventModal(preSphereId){
+  const spheres=activeSpheres();
+  if(!spheres.length){toast('Сначала создай сферу');return}
+  let selSp=preSphereId&&spheres.some(s=>s.id===preSphereId)?preSphereId:spheres[0].id;
+  let selDir=null;
+  const {sheet,close}=openModal('<div></div>');
+  function draw(){
+    const sdirs=dirsForSphere(selSp);
+    if(selDir&&!sdirs.some(d=>d.id===selDir))selDir=null;
+    const prevTxt=sheet.querySelector('#qeTxt')?sheet.querySelector('#qeTxt').value:'';
+    sheet.innerHTML='<h3>БЫСТРОЕ СОБЫТИЕ</h3>'+
+      '<p class="note">Для спонтанных дел, которые ты уже сделал (например, «Сходили с девушкой в бургерную»). Сразу даст +1 в колесо, не засоряя список задач.</p>'+
+      '<label>Что сделал</label><input type="text" id="qeTxt" maxlength="100" placeholder="например, Сходили в бургерную" value="'+esc(prevTxt)+'">'+
+      '<label>Сфера</label><div class="sphchips" id="qeSp">'+spheres.map(s=>'<button type="button" data-sp="'+s.id+'" class="'+(selSp===s.id?'on':'')+'">'+shapeSVG(s.shape,11)+'<span>'+esc(s.name)+'</span></button>').join('')+'</div>'+
+      (sdirs.length?'<label>Направление · необязательно</label><div class="sphchips" id="qeDir"><button type="button" data-dr="" class="'+(!selDir?'on':'')+'">Без направления</button>'+sdirs.map(d=>'<button type="button" data-dr="'+d.id+'" class="'+(selDir===d.id?'on':'')+'">'+esc(d.name)+'</button>').join('')+'</div>':'')+
+      '<div class="row2"><button id="qeCancel">Отмена</button><button class="pri" id="qeOk">Засчитать +1</button></div>';
+    sheet.querySelector('#qeSp').addEventListener('click',ev=>{
+      const b=ev.target.closest('[data-sp]');if(!b)return;
+      selSp=b.dataset.sp;draw();
+    });
+    const qd=sheet.querySelector('#qeDir');
+    if(qd)qd.addEventListener('click',ev=>{
+      const b=ev.target.closest('[data-dr]');if(!b)return;
+      selDir=b.dataset.dr||null;draw();
+    });
+    sheet.querySelector('#qeCancel').onclick=close;
+    sheet.querySelector('#qeOk').onclick=()=>{
+      const txt=sheet.querySelector('#qeTxt').value.trim();
+      if(!txt){toast('Напиши, что сделал');return}
+      const d=todayK();
+      const t={id:uid(),text:txt,fieldId:defaultFieldId(),sheetId:S.curSheet,sphereId:selSp,sphereIds:[selSp],directionId:selDir,done:true,doneDate:d,date:d,createdAt:d,subs:[]};
+      S.tasks.push(t);
+      addTaskEvents(t,'task',d);
+      queueWheelRipple(selSp);
+      sphereReact([selSp]);
+      save();close();refresh();
+      toast('+1 · '+sphereName(selSp)+' · засчитано');
+    };
+  }
+  draw();
+  setTimeout(()=>{const i=sheet.querySelector('#qeTxt');if(i)i.focus()},60);
+}
 function noteModal(pid){
   const p=projectById(pid);if(!p)return;
-  const {sheet,close}=openModal('<h3>ЗАМЕТКА</h3><label>Тип</label><div class="sphchips" id="ntKind"><button type="button" data-k="note" class="on">ОБЫЧНАЯ</button><button type="button" data-k="board">НА ДОСКЕ BRAINSTORM</button></div><p class="note" id="ntHint" style="margin-top:8px">Обычная заметка — короткий текст в проекте.</p><label>Текст</label><textarea id="ntIn" style="height:90px" maxlength="300" placeholder="мысль, договорённость, идея"></textarea><div class="row2"><button id="ntNo">Отмена</button><button class="pri" id="ntOk">Добавить</button></div>');
+  const grps=Array.isArray(p.noteGroups)?p.noteGroups:[];
+  const {sheet,close}=openModal('<h3>ЗАМЕТКА</h3><label>Тип</label><div class="sphchips" id="ntKind"><button type="button" data-k="note" class="on">ОБЫЧНАЯ</button><button type="button" data-k="board">НА ДОСКЕ BRAINSTORM</button></div><p class="note" id="ntHint" style="margin-top:8px">Обычная заметка — короткий текст в проекте.</p>'+(grps.length?'<label>Группа</label><select id="ntGrp"><option value="">Без группы</option>'+grps.map(g=>'<option value="'+g.id+'">'+esc(g.name)+'</option>').join('')+'</select>':'')+'<label>Текст</label><textarea id="ntIn" style="height:90px" maxlength="300" placeholder="мысль, договорённость, идея"></textarea><div class="row2"><button id="ntNo">Отмена</button><button class="pri" id="ntOk">Добавить</button></div>');
   let kind='note';
   sheet.querySelector('#ntKind').addEventListener('click',ev=>{
     const b=ev.target.closest('[data-k]');if(!b)return;
@@ -4669,7 +4798,9 @@ function noteModal(pid){
       const r=p.brainBoardId?brainAddSticker(p.brainBoardId,v):{ok:false};
       if(!r.ok){toast('Не получилось добавить стикер на доску');return}
     }
-    p.notes=p.notes||[];p.notes.unshift({id:uid(),text:v,date:todayK(),kind:kind});
+    const gidEl=sheet.querySelector('#ntGrp');
+    const groupId=gidEl&&gidEl.value?gidEl.value:null;
+    p.notes=p.notes||[];p.notes.unshift({id:uid(),text:v,date:todayK(),kind:kind,groupId:groupId});
     save();close();refresh();toast(kind==='board'?'Стикер добавлен на доску проекта':'Заметка добавлена');
   };
   setTimeout(()=>{const i=sheet.querySelector('#ntIn');if(i)i.focus()},60);
@@ -4704,12 +4835,29 @@ function viewProject(){
     (gl.length?gl.map(g=>goalCard(g)).join(''):'<div class="empty" style="padding:14px">Целей нет</div>')+
     '<button class="addbtn" data-a="goal-new" data-project="'+p.id+'">+ ЦЕЛЬ ПРОЕКТА</button></div>';
   const nt=p.notes||[];
+  const ngrps=Array.isArray(p.noteGroups)?p.noteGroups:[];
+  const renderNoteRow=n=>{
+    const onBoard=n.kind==='board';
+    return '<div class="pnote"><div class="pnbody"'+(onBoard?' data-a="note-board" data-id="'+n.id+'" style="cursor:pointer"':'')+'><div>'+esc(n.text)+'</div><div class="pnd">'+fmtShort(n.date)+(onBoard?' · НА ДОСКЕ BRAINSTORM ›':'')+'</div></div><button class="morebtn" data-a="more" data-kind="note" data-id="'+n.id+'" aria-label="Действия заметки">⋯</button></div>';
+  };
+  let notesHTML='';
+  if(!nt.length&&!ngrps.length){
+    notesHTML='<div class="empty" style="padding:14px">Заметок нет</div>';
+  }else{
+    ngrps.forEach(g=>{
+      const glist=nt.filter(n=>n.groupId===g.id);
+      notesHTML+='<div style="border-top:1px solid var(--ln2)"><div class="top" style="border:0;padding:8px 12px"><button type="button" data-a="ngrp-toggle" data-pid="'+p.id+'" data-gid="'+g.id+'" style="background:none;border:0;color:var(--tx);font:inherit;letter-spacing:inherit;cursor:pointer;padding:0">'+(g.collapsed?'▸ ':'▾ ')+esc(g.name).toUpperCase()+' · '+glist.length+'</button><button type="button" class="linkbtn" data-a="ngrp-edit" data-pid="'+p.id+'" data-gid="'+g.id+'">✎</button></div>'+
+        (g.collapsed?'':(glist.length?glist.map(renderNoteRow).join(''):'<div class="empty" style="padding:8px 12px;font-size:10px">Пока пусто</div>'))+'</div>';
+    });
+    const ungrouped=nt.filter(n=>!n.groupId||!ngrps.some(g=>g.id===n.groupId));
+    if(ungrouped.length){
+      if(ngrps.length)notesHTML+='<div class="gsub" style="padding:8px 12px 2px">БЕЗ ГРУППЫ</div>';
+      notesHTML+=ungrouped.map(renderNoteRow).join('');
+    }
+  }
   h+='<div class="fr"><div class="top"><span>ЗАМЕТКИ</span><span class="mt">'+nt.length+'</span></div>'+
-    (nt.length?nt.map(n=>{
-      const onBoard=n.kind==='board';
-      return '<div class="pnote"><div class="pnbody"'+(onBoard?' data-a="note-board" data-id="'+n.id+'" style="cursor:pointer"':'')+'><div>'+esc(n.text)+'</div><div class="pnd">'+fmtShort(n.date)+(onBoard?' · НА ДОСКЕ BRAINSTORM ›':'')+'</div></div><button class="morebtn" data-a="more" data-kind="note" data-id="'+n.id+'" aria-label="Действия заметки">⋯</button></div>';
-    }).join(''):'<div class="empty" style="padding:14px">Заметок нет</div>')+
-    '<button class="addbtn" data-a="note-add" data-id="'+p.id+'">+ ЗАМЕТКА</button></div>';
+    notesHTML+
+    '<div style="display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--ln2)"><button class="addbtn" style="border-top:0;border-right:1px solid var(--ln2)" data-a="note-add" data-id="'+p.id+'">+ ЗАМЕТКА</button><button class="addbtn" style="border-top:0" data-a="ngrp-add" data-id="'+p.id+'">+ ГРУППА</button></div></div>';
   h+='<button class="danger" data-a="proj-archive" data-id="'+p.id+'">Убрать проект · останется в истории</button>';
   h+='<div class="foot">Brainstorm · доска «'+esc(p.name)+'»</div>';
   return h;
@@ -4784,7 +4932,8 @@ function sphereDaysCard(s){
     '<div style="padding:10px 12px 12px"><div class="dots" style="grid-template-columns:repeat('+days.length+',1fr)">'+cells+'</div></div></div>';
 }
 function segTasks(){
-  return '<div class="fr"><div class="seg2"><button class="'+(tasksView==='sheet'?'on':'')+'" data-a="tasks-view" data-v="sheet">ЛИСТ</button><button class="'+(tasksView==='projects'?'on':'')+'" data-a="tasks-view" data-v="projects">ПРОЕКТЫ</button></div></div>';
+  const archCnt=S.tasks.filter(t=>isTaskArchived(t)).length;
+  return '<div class="fr"><div class="seg2" style="grid-template-columns:1fr 1fr 1fr"><button class="'+(tasksView==='sheet'?'on':'')+'" data-a="tasks-view" data-v="sheet">ЛИСТ</button><button class="'+(tasksView==='projects'?'on':'')+'" data-a="tasks-view" data-v="projects">ПРОЕКТЫ</button><button class="'+(tasksView==='archive-tasks'?'on':'')+'" data-a="tasks-view" data-v="archive-tasks">АРХИВ'+(archCnt?' · '+archCnt:'')+'</button></div></div>';
 }
 function viewSphere(){
   const s=sphereById(sphereOpen);
@@ -4805,6 +4954,13 @@ function viewSphere(){
     '<button class="addbtn" data-a="goal-new" data-sphere="'+s.id+'">+ ЦЕЛЬ</button></div>';
   const sdirs=dirsForSphere(s.id);
   const sdirsArch=dirsArchForSphere(s.id);
+  if(sdirs.length){
+    h+='<div class="fr" id="dirDiscCard"><div class="top"><span>КОЛЕСО НАПРАВЛЕНИЙ · '+PERIOD_SHORT[spherePeriod]+'</span><span class="mt">'+sdirs.length+'</span></div>'+
+      '<div class="sph" id="dirDiscSlot"></div>'+
+      periodPager()+
+      '<div style="padding:10px 12px 12px;border-top:1px solid var(--ln2)"><canvas id="dirSandStrip" style="width:100%;height:32px;display:block"></canvas>'+
+      '<div id="dirSandLabs" style="display:grid;grid-template-columns:repeat('+Math.min(4,sdirs.length)+',1fr);gap:6px;margin-top:6px"></div></div></div>';
+  }
   h+='<div class="fr"><div class="top"><span>НАПРАВЛЕНИЯ</span><span class="mt">'+sdirs.length+'</span></div>'+
     (sdirs.length?sdirs.map(dirRow).join(''):'<div class="empty" style="padding:14px">Направлений нет</div>')+
     '<button class="addbtn" data-a="dir-new" data-sphere="'+s.id+'">+ НАПРАВЛЕНИЕ</button></div>';
@@ -4812,24 +4968,13 @@ function viewSphere(){
     h+='<div class="fr"><div class="top"><span>УБРАННЫЕ НАПРАВЛЕНИЯ</span><span class="mt">'+sdirsArch.length+'</span></div>'+
       sdirsArch.map(d=>'<div class="sdone"><span>'+esc(d.name)+'</span><button class="linkbtn" data-a="dir-restore" data-id="'+d.id+'">ВЕРНУТЬ</button></div>').join('')+'</div>';
   }
-  let projHTML='';
-  const dirIdsInOrder=[];
-  projs.forEach(p=>{if(p.directionId&&!dirIdsInOrder.includes(p.directionId))dirIdsInOrder.push(p.directionId)});
-  dirIdsInOrder.forEach(did=>{
-    const dd=directionById(did);
-    const list=projs.filter(p=>p.directionId===did);
-    projHTML+='<div class="gsub" style="padding:10px 12px 2px">'+esc(dd?dd.name:'Направление')+'</div>'+list.map(projCard).join('');
-  });
   const freeProjs=projs.filter(p=>!p.directionId);
-  if(freeProjs.length){
-    if(dirIdsInOrder.length)projHTML+='<div class="gsub" style="padding:10px 12px 2px">БЕЗ НАПРАВЛЕНИЯ</div>';
-    projHTML+=freeProjs.map(projCard).join('');
-  }
-  h+='<div class="fr"><div class="top"><span>ПРОЕКТЫ</span><span class="mt">'+projs.length+'</span></div>'+
-    (projs.length?projHTML:'<div class="empty" style="padding:14px">Проектов нет</div>')+
+  h+='<div class="fr"><div class="top"><span>ПРОЕКТЫ БЕЗ НАПРАВЛЕНИЯ</span><span class="mt">'+freeProjs.length+'</span></div>'+
+    (freeProjs.length?freeProjs.map(projCard).join(''):'<div class="empty" style="padding:14px">Свободных проектов нет · проекты направлений — внутри направлений</div>')+
     '<button class="addbtn" data-a="proj-new" data-sphere="'+s.id+'">+ ПРОЕКТ</button></div>';
   h+='<div class="fr"><div class="top"><span>ПОСЛЕДНИЕ ДЕЛА</span><span class="mt">'+dn.length+'</span></div>'+
-    (dn.length?dn.map(t=>'<div class="sdone"><span>'+esc(t.text)+'</span><span class="mt">'+(t.doneDate?fmtShort(t.doneDate):'')+'</span></div>').join(''):'<div class="empty" style="padding:14px">Пока пусто</div>')+'</div>';
+    (dn.length?dn.map(t=>'<div class="sdone"><span>'+esc(t.text)+'</span><span class="mt">'+(t.doneDate?fmtShort(t.doneDate):'')+'</span></div>').join(''):'<div class="empty" style="padding:14px">Пока пусто</div>')+
+    '<button class="addbtn" data-a="quick-event" data-sphere="'+s.id+'">+ СОБЫТИЕ (УЖЕ СДЕЛАЛ)</button></div>';
   h+='<div class="foot">Упаковать — через ✎</div>';
   return h;
 }
@@ -5002,7 +5147,73 @@ const cvDay=document.createElement('canvas');cvDay.className='disc';
 const cvMon=document.createElement('canvas');cvMon.className='disc';
 const cvQ=document.createElement('canvas');cvQ.className='disc';
 const cvOb=document.createElement('canvas');cvOb.className='disc';
-const discAnim={cur:[]},dayAnim={cur:[]},monAnim={cur:[]},qAnim={cur:[]},obAnim={cur:[]};
+const cvDir=document.createElement('canvas');cvDir.className='disc';
+const discAnim={cur:[]},dayAnim={cur:[]},monAnim={cur:[]},qAnim={cur:[]},obAnim={cur:[]},dirAnim={cur:[]};
+let dirDiscItems=[],dirDiscVals=[];
+function directionPeriodCount(did,period){
+  const r=periodRange(period);
+  let cnt=0;
+  (S.tasks||[]).forEach(t=>{
+    if(!t.done)return;
+    const d=t.doneDate||t.date;
+    if(!d||d<r.from||d>r.to)return;
+    const pr=t.projectId?projectById(t.projectId):null;
+    if(t.directionId===did||(pr&&pr.directionId===did))cnt++;
+  });
+  return cnt;
+}
+function prepDirDisc(){
+  if(!sphereOpen){dirDiscItems=[];dirDiscVals=[];return}
+  const sdirs=dirsForSphere(sphereOpen);
+  dirDiscItems=sdirs.map(d=>({id:d.id,name:d.name}));
+  const cap=spherePeriod==='day'?3:spherePeriod==='month'?10:25;
+  dirDiscVals=sdirs.map(d=>step10(Math.min(1,directionPeriodCount(d.id,spherePeriod)/cap)));
+}
+function paintDirSandStrip(){
+  const cv=document.getElementById('dirSandStrip');
+  const labs=document.getElementById('dirSandLabs');
+  if(!cv||!labs||!sphereOpen)return;
+  const sdirs=dirsForSphere(sphereOpen);
+  if(!sdirs.length)return;
+  const cap=spherePeriod==='day'?3:spherePeriod==='month'?10:25;
+  const counts=sdirs.map(d=>directionPeriodCount(d.id,spherePeriod));
+  const w=cv.clientWidth||300,h=32,dpr=Math.min(window.devicePixelRatio||1,2);
+  cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr);
+  const ctx=cv.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,w,h);
+  const gap=6,segW=(w-gap*(sdirs.length-1))/sdirs.length;
+  const rnd=s=>(((Math.sin(s*12.9898)*43758.5453)%1)+1)%1;
+  sdirs.forEach((d,idx)=>{
+    const x0=idx*(segW+gap),frac=Math.min(1,counts[idx]/cap);
+    ctx.fillStyle='#080a0b';
+    ctx.strokeStyle='#262c2f';ctx.lineWidth=1;
+    ctx.beginPath();if(ctx.roundRect)ctx.roundRect(x0+.5,1.5,segW-1,h-3,6);else ctx.rect(x0+.5,1.5,segW-1,h-3);
+    ctx.fill();ctx.stroke();
+    if(frac>0){
+      const fw=(segW-4)*frac;
+      const g=ctx.createLinearGradient(x0+2,0,x0+2+fw,0);
+      g.addColorStop(0,'rgba(255,255,255,0.16)');
+      g.addColorStop(0.8,'rgba(255,255,255,0.34)');
+      g.addColorStop(1,'rgba(255,255,255,0.06)');
+      ctx.fillStyle=g;ctx.fillRect(x0+2,3,fw,h-6);
+    }
+    for(let k=0;k<200;k++){
+      const rx=rnd(idx*500+k+1),ry=rnd(idx*500+k+313);
+      const edge=frac+Math.sin(ry*Math.PI*2+idx)*0.05;
+      const px=x0+3+rx*(segW-6),py=4+ry*(h-8);
+      if(rx<=edge){
+        const ne=Math.max(0,1-Math.abs(rx-edge)/0.14);
+        ctx.fillStyle='rgba(255,255,255,'+Math.min(1,0.55+0.45*rnd(k*9+idx)+ne*0.35).toFixed(2)+')';
+        const sz=1.1+ne*0.8;ctx.fillRect(px,py,sz,sz);
+      }else if(rx<=edge+0.14&&rnd(k*17)<0.28){
+        ctx.fillStyle='rgba(255,255,255,0.45)';ctx.fillRect(px,py,1.1,1.1);
+      }else if(k%3===0){
+        ctx.fillStyle='rgba(255,255,255,0.08)';ctx.fillRect(px,py,0.9,0.9);
+      }
+    }
+  });
+  labs.innerHTML=sdirs.map((d,i)=>'<button type="button" data-a="dir-open" data-id="'+d.id+'" style="background:none;border:0;padding:0 2px;display:flex;justify-content:space-between;align-items:baseline;font-size:10px;color:'+(counts[i]?'var(--tx)':'var(--mt)')+';cursor:pointer;text-align:left;min-width:0"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(d.name)+'</span><b style="margin-left:4px;color:'+(counts[i]?'#fff':'#444b4f')+'">'+(counts[i]?'+'+counts[i]:'·')+'</b></button>').join('');
+}
 const OB_ITEMS=[1,2,3,4,5,6].map(i=>({id:'p'+i,name:''}));
 const OB_VALS=[1,.82,.65,.5,.35,.22];
 
@@ -5028,7 +5239,7 @@ function updateSphereSelection(){
   const gb=$('#goalsBox');if(gb)gb.innerHTML=goalsInner();
 }
 
-let DS=null,DAY=null,MON=null,QTR=null,OBS=null,lastT=performance.now();
+let DS=null,DAY=null,MON=null,QTR=null,OBS=null,DIRD=null,lastT=performance.now();
 function loop(now){
   const dt=Math.min(.05,(now-lastT)/1000);lastT=now;
   for(let i=ripples.length-1;i>=0;i--)if(now-ripples[i].t>2000)ripples.splice(i,1);
@@ -5065,6 +5276,10 @@ function loop(now){
   if(cvOb.isConnected&&cvOb.clientWidth){
     if(!OBS||OBS.w!==cvOb.clientWidth)OBS=fit(cvOb);
     paintDisc(OBS.c,OBS.w,OBS.h,now,OB_ITEMS,OB_VALS,null,obAnim,{preview:true});
+  }
+  if(cvDir.isConnected&&cvDir.clientWidth){
+    if(!DIRD||DIRD.w!==cvDir.clientWidth)DIRD=fit(cvDir);
+    paintDisc(DIRD.c,DIRD.w,DIRD.h,now,dirDiscItems,dirDiscVals,null,dirAnim,{emptyText:'НЕТ НАПРАВЛЕНИЙ'});
   }
   requestAnimationFrame(loop);
 }
@@ -5423,7 +5638,8 @@ function refresh(){
   const showTop=true;
   document.body.classList.remove('in-brain');
   $('#screen').innerHTML=(showTop?renderTopbar():'')+bodyHTML;
-  if(tab==='spheres')mountCanvas('discSlot',cvDisc);
+  if(tab==='spheres'&&!sphereOpen)mountCanvas('discSlot',cvDisc);
+  if(tab==='spheres'&&sphereOpen){prepDirDisc();mountCanvas('dirDiscSlot',cvDir);setTimeout(paintDirSandStrip,0);}
   if(tab==='habits'){
     const hk=habitPeriod();
     mountCanvas('hSlot',hk==='day'?cvDay:hk==='quarter'?cvQ:cvMon);
@@ -5486,6 +5702,23 @@ document.addEventListener('click',ev=>{
     case 'stage-edit': stageModal(el.dataset.id); break;
     case 'stage-task': {const sid=el.dataset.id,p=projectOfStage(sid);if(p)textModal('НОВОЕ ДЕЛО В ЭТАПЕ','',v=>{createTask(v,{sphereId:p.sphereId,projectId:p.id,stageId:sid});save();refresh();toast('Дело добавлено в этап')});break}
     case 'note-add': noteModal(el.dataset.id); break;
+    case 'ngrp-add': noteGroupModal(el.dataset.id); break;
+    case 'ngrp-edit': noteGroupModal(el.dataset.pid,el.dataset.gid); break;
+    case 'ngrp-toggle': {
+      const pr=projectById(el.dataset.pid);
+      const gr=pr&&Array.isArray(pr.noteGroups)?pr.noteGroups.find(x=>x.id===el.dataset.gid):null;
+      if(gr){gr.collapsed=!gr.collapsed;save();refresh();}
+      break;
+    }
+    case 'hgrp-add': habitGroupModal(); break;
+    case 'hgrp-edit': habitGroupModal(el.dataset.id); break;
+    case 'quick-event': quickEventModal(el.dataset.sphere||null); break;
+    case 'arch-clear':
+      confirmSheet('ОЧИСТИТЬ АРХИВ','Все архивные задачи будут удалены навсегда.','Очистить',()=>{
+        S.tasks=S.tasks.filter(t=>!isTaskArchived(t));
+        save();refresh();toast('Архив очищен');
+      });
+      break;
     case 'goal-new': goalModal(null,{sphere:el.dataset.sphere||null,project:el.dataset.project||null}); break;
     case 'goals-pick': goalsPickModal(); break;
     case 'habit-goal-new': habitGoalPickModal(); break;
@@ -6015,9 +6248,20 @@ function startInterfaceTour(){
     for(let i=0;i<HOME_TOUR_TASKS.length&&need>0;i++){
       const tx=HOME_TOUR_TASKS[i];
       if(!S.tasks.some(t=>!t.done&&!isTaskArchived(t)&&t.text.toLowerCase()===tx.toLowerCase())){
-        createTask(tx,{fieldId:fid,sphereIds:[home.id]});
+        const nt=createTask(tx,{fieldId:fid,sphereIds:[home.id]});
+        if(nt)nt._tour=true;
         need--;
       }
+    }
+    save();
+  };
+  const cleanupTourTemp=()=>{
+    if(DEMO_ENTRY||!S||!Array.isArray(S.tasks))return;
+    const tempIds=S.tasks.filter(t=>t._tour).map(t=>t.id);
+    if(!tempIds.length)return;
+    S.tasks=S.tasks.filter(t=>!t._tour);
+    if(Array.isArray(S.events)){
+      S.events=S.events.filter(e=>!tempIds.some(tid=>String(e.ref||'').indexOf('t:'+tid)===0));
     }
     save();
   };
@@ -6032,7 +6276,7 @@ function startInterfaceTour(){
   document.body.appendChild(pop);
 
   const rmHint=()=>{const h=document.getElementById('tourHint');if(h)h.remove()};
-  const finish=()=>{clearTourUi();markTourDone();tab='spheres';sphereOpen=null;projOpen=null;dirOpen=null;brainView=null;refresh();window.scrollTo(0,0)};
+  const finish=()=>{cleanupTourTemp();clearTourUi();markTourDone();tab='spheres';sphereOpen=null;projOpen=null;dirOpen=null;brainView=null;refresh();window.scrollTo(0,0)};
   function updateCheckBadge(){
     const act=pop.querySelector('#tpAction');if(!act)return;
     const doneAll=homeChecked>=10;
