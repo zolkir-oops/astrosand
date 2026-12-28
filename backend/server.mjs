@@ -20,6 +20,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { createMemory } from './memory.mjs';
+import { createCompanion } from './companion.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -43,10 +45,12 @@ const DEMO_STATE_FILE = path.join(DATA_DIR, 'demo-state.json');
 const API_TOKEN = (process.env.API_TOKEN || '').trim();
 const NANOGPT_API_KEY = (process.env.NANOGPT_API_KEY || '').trim();
 const NANOGPT_BASE_URL = (process.env.NANOGPT_BASE_URL || 'https://nano-gpt.com/api/v1').replace(/\/+$/, '');
-const FAST_MODEL = (process.env.FAST_MODEL || 'gemini-2.5-flash-lite').trim();
-const SUMMARY_MODEL = (process.env.SUMMARY_MODEL || 'anthropic/claude-haiku-latest').trim();
+const FAST_MODEL = (process.env.FAST_MODEL || 'gemini-3.5-flash-lite').trim();
+const COMPANION_MODEL = (process.env.COMPANION_MODEL || FAST_MODEL).trim();
+const SUMMARY_MODEL = (process.env.SUMMARY_MODEL || 'gemini-2.5-pro').trim();
 
-const TELEGRAM_BOT_TOKEN = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
+const DISABLE_TG_BOT = String(process.env.DISABLE_TG_BOT || '').trim() === '1';
+const TELEGRAM_BOT_TOKEN = DISABLE_TG_BOT ? '' : (process.env.TELEGRAM_BOT_TOKEN || '').trim();
 const TELEGRAM_PROXY = (process.env.TELEGRAM_PROXY || process.env.PROXY_URL || '').trim();
 const BOT_PASSWORD = (process.env.BOT_PASSWORD || '').trim();
 const DEMO_PASSWORD = (process.env.DEMO_PASSWORD ?? '0101').trim();
@@ -198,9 +202,27 @@ function loadStore(filePath = STATE_FILE) {
 function saveStore(store, filePath = STATE_FILE) {
   ensureDir(DATA_DIR);
   store.updatedAt = new Date().toISOString();
-  const tmp = filePath + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(store, null, 2), 'utf8');
+  const payload = JSON.stringify(store, null, 2);
+  const tmp = `${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 6)}.tmp`;
+  fs.writeFileSync(tmp, payload, 'utf8');
   fs.renameSync(tmp, filePath);
+  /* Дневной rolling-бэкап основной базы (храним 7 последних дней) */
+  if (filePath === STATE_FILE) {
+    try {
+      const bdir = path.join(DATA_DIR, 'backups');
+      const bfile = path.join(bdir, `state-${todayK()}.json`);
+      if (!fs.existsSync(bfile)) {
+        ensureDir(bdir);
+        fs.writeFileSync(bfile, payload, 'utf8');
+        const files = fs.readdirSync(bdir).filter((f) => f.startsWith('state-') && f.endsWith('.json')).sort();
+        while (files.length > 7) {
+          fs.unlinkSync(path.join(bdir, files.shift()));
+        }
+      }
+    } catch (e) {
+      console.warn('[backup] warn:', e.message);
+    }
+  }
 }
 
 /* ---------------- авторизация ---------------- */
@@ -221,19 +243,24 @@ function verifyApiAuth(req) {
 }
 
 /* ---------------- NanoGPT клиент ---------------- */
-async function callNanoGPT({ model, system, user, temperature = 0.3, maxTokens = 900 }) {
+async function callNanoGPT({ model, system, user, messages, temperature = 0.3, maxTokens = 900, timeoutMs = 35000 }) {
   if (!NANOGPT_API_KEY) throw new Error('NANOGPT_API_KEY is not configured');
+  const msgList = Array.isArray(messages) && messages.length
+    ? [{ role: 'system', content: system }, ...messages]
+    : [
+        { role: 'system', content: system },
+        { role: 'user', content: user },
+      ];
   const payload = JSON.stringify({
     model,
     temperature,
     max_tokens: maxTokens,
-    messages: [
-      { role: 'system', content: system },
-      { role: 'user', content: user },
-    ],
+    messages: msgList,
   });
   let lastErr;
   for (let attempt = 0; attempt < 2; attempt++) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(new Error('NanoGPT timeout')), timeoutMs);
     try {
       const res = await fetch(`${NANOGPT_BASE_URL}/chat/completions`, {
         method: 'POST',
@@ -242,7 +269,9 @@ async function callNanoGPT({ model, system, user, temperature = 0.3, maxTokens =
           Authorization: `Bearer ${NANOGPT_API_KEY}`,
         },
         body: payload,
+        signal: ctrl.signal,
       });
+      clearTimeout(timer);
       if (!res.ok) {
         const errText = await res.text().catch(() => '');
         const err = new Error(`NanoGPT ${res.status}: ${errText.slice(0, 300)}`);
@@ -256,6 +285,7 @@ async function callNanoGPT({ model, system, user, temperature = 0.3, maxTokens =
       const data = await res.json();
       return data?.choices?.[0]?.message?.content || '';
     } catch (e) {
+      clearTimeout(timer);
       lastErr = e;
       if (attempt === 0 && !/NanoGPT 4\d\d/.test(String(e.message || ''))) {
         await new Promise((r) => setTimeout(r, 500));
@@ -276,6 +306,19 @@ function extractJson(text) {
   if (start === -1 || end === -1 || end <= start) throw new Error('AI response did not contain JSON');
   return JSON.parse(candidate.slice(start, end + 1));
 }
+
+const memory = createMemory(DATA_DIR, todayK);
+const companion = createCompanion({
+  memory,
+  callAI: callNanoGPT,
+  extractJson,
+  loadStore,
+  saveStore,
+  todayK,
+  uid,
+  companionModel: COMPANION_MODEL,
+  fastModel: FAST_MODEL,
+});
 
 /* ---------------- буфер отмены последних разборов ---------------- */
 const UNDO_LOG = new Map();
@@ -550,7 +593,7 @@ async function captureText(text, source = 'api', storeFile = STATE_FILE) {
     if (isDoneNow) {
       tr.events = Array.isArray(tr.events) ? tr.events : [];
       sids.forEach((sid) => {
-        tr.events.push({ id: uid(), date: doneDay, sphereId: sid, type: 'task', ref: `t:${id}:${sid}` });
+        tr.events.push({ id: uid(), date: doneDay, sphereId: sid, kind: 'task', ref: `t:${id}:${sid}` });
       });
     }
     undoRec.taskIds.push(id);
@@ -1150,6 +1193,25 @@ async function handleTelegramUpdate(update) {
       if (chatId) await tgCall('sendMessage', { chat_id: chatId, text: r.message });
       return;
     }
+    if (data.startsWith('cmp_ok:')) {
+      const r = companion.confirmProposal(data.slice(7));
+      await tgCall('answerCallbackQuery', { callback_query_id: cq.id, text: r.ok ? 'Записано в трекер' : r.message });
+      if (chatId && msgId) await tgCall('editMessageReplyMarkup', { chat_id: chatId, message_id: msgId, reply_markup: { inline_keyboard: [] } }).catch(() => {});
+      if (chatId && r.ok) await tgCall('sendMessage', { chat_id: chatId, text: `✅ ${r.message}` });
+      return;
+    }
+    if (data.startsWith('cmp_show:')) {
+      const details = companion.formatProposal(data.slice(9));
+      await tgCall('answerCallbackQuery', { callback_query_id: cq.id, text: details ? 'Показал детали' : 'Уже неактуально' });
+      if (chatId && details) await tgCall('sendMessage', { chat_id: chatId, text: `Что предлагаю записать:\n${details}` });
+      return;
+    }
+    if (data.startsWith('cmp_no:')) {
+      companion.rejectProposal(data.slice(7));
+      await tgCall('answerCallbackQuery', { callback_query_id: cq.id, text: 'Пропущено' });
+      if (chatId && msgId) await tgCall('editMessageReplyMarkup', { chat_id: chatId, message_id: msgId, reply_markup: { inline_keyboard: [] } }).catch(() => {});
+      return;
+    }
     await tgCall('answerCallbackQuery', { callback_query_id: cq.id });
     return;
   }
@@ -1237,8 +1299,23 @@ async function handleTelegramUpdate(update) {
     }
     const doc = msg.document;
     const fname = String(doc.file_name || '').toLowerCase();
+    if ((fname.endsWith('.md') || fname.endsWith('.txt')) && (doc.file_size || 0) <= 500_000) {
+      try {
+        await tgCall('sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
+        const gf = await tgCall('getFile', { file_id: doc.file_id });
+        if (!gf?.ok || !gf.result?.file_path) throw new Error('не удалось скачать файл');
+        const rawBuf = await tgDownloadFile(gf.result.file_path);
+        const hint = String(doc.file_name || '').replace(/\.(md|txt)$/i, '');
+        const imp = await companion.importContext(rawBuf.toString('utf8'), hint);
+        const list = imp.folders.map((f) => `• ${f.title}.md (${f.status})`).join('\n');
+        await tgCall('sendMessage', { chat_id: chatId, text: `📂 Импортировано в память (${imp.count}):\n${list}` });
+      } catch (e) {
+        await tgCall('sendMessage', { chat_id: chatId, text: `Не вышло импортировать заметку: ${e.message}` });
+      }
+      return;
+    }
     if (!fname.endsWith('.json') || (doc.file_size || 0) > 5_000_000) {
-      await tgCall('sendMessage', { chat_id: chatId, text: 'Пришли .json файл экспорта ASTROSAND (до 5 МБ).' });
+      await tgCall('sendMessage', { chat_id: chatId, text: 'Пришли .json (бэкап трекера) или .md/.txt (импорт в память папок).' });
       return;
     }
     try {
@@ -1400,10 +1477,46 @@ async function handleTelegramUpdate(update) {
     return;
   }
 
+  if (text === '/folders') {
+    const folders = memory.listFolders();
+    const out = folders.length
+      ? '📂 Папки памяти (.md):\n' + folders.map((f) => `• ${f.meta.title}${f.meta.status === 'paused' ? ' [пауза]' : ''}${f.summary ? ` — ${f.summary.slice(0, 80)}` : ''}`).join('\n')
+      : 'Папок памяти пока нет. Используй /import <текст> или пришли .md файл.';
+    await tgCall('sendMessage', { chat_id: chatId, text: out });
+    return;
+  }
+
+  if (text === '/import' || text.startsWith('/import ')) {
+    if (role !== 'owner') {
+      await tgCall('sendMessage', { chat_id: chatId, text: 'Импорт памяти доступен только владельцу.' });
+      return;
+    }
+    const payload = text.slice(7).trim();
+    if (!payload) {
+      await tgCall('sendMessage', { chat_id: chatId, text: 'Отправь `/import <текст или выгрузка контекста>` либо пришли .md / .txt файл — я разложу это по папкам памяти.' });
+      return;
+    }
+    await tgCall('sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
+    try {
+      const imp = await companion.importContext(payload);
+      const list = imp.folders.map((f) => `• ${f.title}.md (${f.status})`).join('\n');
+      await tgCall('sendMessage', { chat_id: chatId, text: `📂 Сохранил в память (${imp.count}):\n${list}` });
+    } catch (e) {
+      await tgCall('sendMessage', { chat_id: chatId, text: `Не вышло импортировать: ${e.message}` });
+    }
+    return;
+  }
+
   await tgCall('sendChatAction', { chat_id: chatId, action: 'typing' });
-  const r = await captureText(text, 'telegram', targetFile);
-  const replyMarkup = r.undoId
-    ? { inline_keyboard: [[{ text: '↩ Отменить это сохранение', callback_data: `undo:${r.undoId}` }]] }
+  const r = await companion.handleMessage(text, targetFile);
+  const replyMarkup = r.proposal
+    ? {
+        inline_keyboard: [[
+          { text: `✅ В трекер (+${r.proposal.count})`, callback_data: `cmp_ok:${r.proposal.id}` },
+          { text: '📋 Детали', callback_data: `cmp_show:${r.proposal.id}` },
+          { text: '✕', callback_data: `cmp_no:${r.proposal.id}` },
+        ]],
+      }
     : undefined;
   await tgCall('sendMessage', { chat_id: chatId, text: `${demoPrefix}${r.reply}`, reply_markup: replyMarkup });
 }
@@ -1568,6 +1681,32 @@ const server = http.createServer(async (req, res) => {
         const body = JSON.parse((await readBody(req)) || '{}');
         return sendJson(res, 200, undoCapture(body.undoId));
       }
+      if (urlPath === '/api/memory' && req.method === 'GET') {
+        const folders = memory.listFolders().map((f) => ({ slug: f.slug, ...f.meta, summary: f.summary, notes: f.notes }));
+        return sendJson(res, 200, { ok: true, folders });
+      }
+      if (urlPath === '/api/import' && req.method === 'POST') {
+        const body = JSON.parse((await readBody(req)) || '{}');
+        if (!String(body.text || '').trim()) return sendJson(res, 400, { ok: false, error: 'empty text' });
+        const result = await companion.importContext(body.text, body.folder || '');
+        return sendJson(res, 200, result);
+      }
+      if (urlPath === '/api/chat' && req.method === 'POST') {
+        const body = JSON.parse((await readBody(req)) || '{}');
+        if (!String(body.text || '').trim()) return sendJson(res, 400, { ok: false, error: 'empty text' });
+        const r = await companion.handleMessage(body.text, STATE_FILE);
+        return sendJson(res, 200, {
+          ok: true,
+          reply: r.reply,
+          updatedFolders: r.updatedFolders,
+          proposal: r.proposal ? { id: r.proposal.id, count: r.proposal.count, preview: companion.formatProposal(r.proposal.id) } : null,
+        });
+      }
+      if (urlPath === '/api/chat/confirm' && req.method === 'POST') {
+        const body = JSON.parse((await readBody(req)) || '{}');
+        const r = body.reject ? companion.rejectProposal(body.proposalId) : companion.confirmProposal(body.proposalId);
+        return sendJson(res, 200, r);
+      }
       if (urlPath === '/api/summary' && req.method === 'POST') {
         const body = JSON.parse((await readBody(req)) || '{}');
         const result = await generateSummary(body.month, body.format);
@@ -1652,6 +1791,7 @@ const server = http.createServer(async (req, res) => {
     const allowedStatic =
       reqRel === '/index.html' ||
       reqRel.startsWith('/assets/') ||
+      reqRel.startsWith('/app/') ||
       reqRel === '/brainstorm-app' ||
       reqRel.startsWith('/brainstorm-app/');
     if (!allowedStatic) { res.writeHead(404); res.end('not found'); return; }
@@ -1659,6 +1799,7 @@ const server = http.createServer(async (req, res) => {
     let file = path.resolve(ROOT_DIR, '.' + reqRel);
     const inRoot = file === path.join(ROOT_DIR, 'index.html') ||
       file.startsWith(path.join(ROOT_DIR, 'assets') + path.sep) ||
+      file.startsWith(path.join(ROOT_DIR, 'app') + path.sep) ||
       file === path.join(ROOT_DIR, 'brainstorm-app') ||
       file.startsWith(path.join(ROOT_DIR, 'brainstorm-app') + path.sep);
     if (!inRoot) { res.writeHead(403); res.end('forbidden'); return; }

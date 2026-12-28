@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>ASTROSAND — Было → Стало</title>
+  <style>
+    :root {
+      --bg: #0e0e10; --card: #17171b; --card2: #202026; --border: #2c2c34;
+      --fg: #f2f2f5; --muted: #9898a6; --accent: #e5c99b; --ok: #6ee7b7; --warn: #fca5a5;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif; background: var(--bg); color: var(--fg); font-size: 14px; line-height: 1.45; }
+    .wrap { max-width: 860px; margin: 0 auto; padding: 20px 16px 40px; }
+    h1 { margin: 0 0 6px; font-size: 20px; letter-spacing: .04em; }
+    .sub { color: var(--muted); margin: 0 0 18px; font-size: 13px; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 18px; flex-wrap: wrap; }
+    .tab { background: var(--card); color: var(--muted); border: 1px solid var(--border); padding: 8px 14px; border-radius: 999px; cursor: pointer; font-size: 13px; }
+    .tab.active { background: var(--accent); color: #111; border-color: var(--accent); font-weight: 600; }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+    .pill { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
+    .pill.accent { border-color: var(--accent); color: var(--accent); }
+    .btn { background: var(--card2); color: var(--fg); border: 1px solid var(--border); padding: 6px 11px; border-radius: 10px; cursor: pointer; font-size: 12px; }
+    .btn:hover { border-color: var(--accent); }
+    .btn.primary { background: var(--accent); color: #111; border-color: var(--accent); font-weight: 600; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .muted { color: var(--muted); font-size: 12px; }
+    .chat { display: flex; flex-direction: column; gap: 10px; max-width: 520px; }
+    .msg { padding: 10px 12px; border-radius: 14px; font-size: 13px; max-width: 90%; }
+    .msg.user { align-self: flex-end; background: #263248; border: 1px solid #354766; }
+    .msg.bot { align-self: flex-start; background: var(--card2); border: 1px solid var(--border); }
+    .diff { margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: var(--bg); border: 1px dashed var(--border); font-size: 12px; display: none; }
+    .diff.open { display: block; }
+    .hypo { border-color: var(--accent); }
+    .phone { max-width: 410px; margin: 0 auto; background: #121215; border: 1px solid var(--border); border-radius: 26px; overflow: hidden; }
+    .p-head { padding: 12px 16px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; font-weight: 600; font-size: 13px; letter-spacing: .05em; }
+    .p-body { padding: 14px; min-height: 410px; }
+    .p-nav { display: grid; grid-template-columns: repeat(4,1fr) 42px; border-top: 1px solid var(--border); background: #16161a; }
+    .p-nav button { background: none; border: none; color: var(--muted); padding: 10px 4px; font-size: 11px; cursor: pointer; }
+    .p-nav button.active { color: var(--accent); font-weight: 600; }
+    .spheres { display: grid; grid-template-columns: repeat(2,1fr); gap: 8px; margin: 10px 0; }
+    .sp { background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 10px; cursor: pointer; text-align: left; color: var(--fg); }
+    .sp:hover { border-color: var(--accent); }
+    .sp small { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
+    .snap { background: #1b1a16; border: 1px solid #4a402b; border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; font-size: 12px; }
+    .habit { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; background: var(--card2); border-radius: 10px; margin-bottom: 8px; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>ASTROSAND · Было → Стало</h1>
+    <p class="sub">Интерактивный макет: живой ИИ-собеседник в Telegram и обновлённый Mini App на 4 вкладки.</p>
+    <div class="tabs">
+      <button class="tab active" data-tab="bot">1. Telegram-бот</button>
+      <button class="tab" data-tab="app">2. Mini App (4 вкладки)</button>
+      <button class="tab" data-tab="plan">3. План (3 этапа)</button>
+    </div>
+
+    <section id="tab-bot" class="panel active">
+      <div class="row" style="margin-bottom:12px">
+        <button class="btn primary" id="modeNew" onclick="setBotMode('new')">Стало · Живой собеседник</button>
+        <button class="btn" id="modeOld" onclick="setBotMode('old')">Было · Сухой регистратор</button>
+      </div>
+
+      <div id="bot-old" class="card" style="display:none">
+        <div class="chat">
+          <div class="msg user">Весь день кодил ASTROSAND, глаза уже слипаются. Вечером прогулялись с девушкой, стало легче.</div>
+          <div class="msg bot" style="font-family:monospace;font-size:12px">
+            Записал:<br>
+            • Задачи: (нет)<br>
+            • Графа «Заряжает»: прогулка<br>
+            • Самочувствие: 2/5 (устал)
+          </div>
+        </div>
+        <p class="muted" style="margin:10px 0 0">Ощущение анкеты и отчёта «для галочки» — бот ничего не понимает про твой контекст.</p>
+      </div>
+
+      <div id="bot-new" class="card">
+        <div class="chat">
+          <div class="msg user">Весь день кодил ASTROSAND, глаза уже слипаются. Вечером прогулялись с девушкой, стало легче.</div>
+          <div class="msg bot">
+            Ты уже 4-й день плотно в коде без нормального отдыха и просел по состоянию — может, сегодня вообще не открывать ноут?<br><br>
+            Кстати, <span style="color:var(--accent)">5 месяцев назад</span> ты почти так же горел идеей X и выгорел ровно на 5-й день. Прогулку засчитал как событие в «Отдых» и «Отношения».
+            <div class="row" style="margin-top:10px">
+              <button class="btn" onclick="document.getElementById('botDiff').classList.toggle('open')">📎 +2 в трекер</button>
+              <button class="btn" id="undoBtn" onclick="undoBot()">↩ Отменить</button>
+            </div>
+            <div id="botDiff" class="diff">
+              • Событие «Прогулка с девушкой» → <b>+1 Отдых, +1 Отношения</b><br>
+              • Состояние: <b>усталость → лучше после прогулки</b><br>
+              • Сигнал в фон (тихо): <i>перегруз от кода, восстановление через прогулку</i>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card hypo">
+        <div class="row" style="justify-content:space-between;margin-bottom:6px">
+          <b>✦ Проверка гипотезы · Карта драйверов</b>
+          <span class="pill accent">не чаще 1 раза в 2 недели</span>
+        </div>
+        <p style="margin:0 0 10px">Похоже, в новых проектах тебя сильнее всего зажигает не сам результат, а момент новизны и ощущение, что делаешь уникальную штуку. Как только начинается рутина — энергия падает. Похоже на правду?</p>
+        <div class="row">
+          <button class="btn primary" onclick="pickHypo('Закрепил в Карте драйверов ✓')">Да, в точку</button>
+          <button class="btn" onclick="pickHypo('Уточним на следующих примерах ~')">Почти</button>
+          <button class="btn" onclick="pickHypo('Отбросил гипотезу, не сохраняю ✕')">Мимо</button>
+          <span id="hypoRes" class="muted"></span>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-app" class="panel">
+      <p class="muted" style="margin:0 0 12px">Вместо 6 вкладок — 4 (`СТОЛ · СЕГОДНЯ · ХОЛСТ · ИТОГ`). Вкладка «Мысли» убрана из меню (старые записи → архив в ⚙). Нажми на «Проекты», чтобы открыть Хаб-папку.</p>
+      <div class="phone">
+        <div class="p-head">
+          <span id="pTitle">ASTROSAND · СТОЛ</span>
+          <span class="pill accent">4 вкладки</span>
+        </div>
+
+        <div class="p-body">
+          <div id="v-desk">
+            <div class="row" style="justify-content:space-between;margin-bottom:8px">
+              <button class="btn primary" onclick="toastEv()">+ Событие</button>
+              <button class="btn" onclick="toastView()">✦ Взгляд со стороны</button>
+            </div>
+            <div id="deskToast" class="muted" style="margin-bottom:8px;color:var(--ok)"></div>
+            <div class="spheres">
+              <button class="sp" onclick="openHub()"><b>Проекты ›</b><small>Кодинг · ASTROSAND (+4)</small></button>
+              <button class="sp"><b>Здоровье</b><small>Тело / Менталка (+3)</small></button>
+              <button class="sp"><b>Отдых</b><small>Прогулка (+2)</small></button>
+              <button class="sp"><b>Спорт</b><small>Йога 5 мин (+2)</small></button>
+              <button class="sp"><b>Творчество</b><small>Музыка (+1)</small></button>
+              <button class="sp"><b>Отношения</b><small>Прогулка (+2)</small></button>
+              <button class="sp"><b>Блог</b><small>На паузе · дерматит</small></button>
+              <button class="sp"><b>Дом</b><small>Порядок (+1)</small></button>
+            </div>
+          </div>
+
+          <div id="v-hub" style="display:none">
+            <button class="btn" style="margin-bottom:10px" onclick="setApp('desk')">‹ Назад на Стол</button>
+            <div class="snap">
+              <div class="row" style="justify-content:space-between;margin-bottom:6px">
+                <b style="color:var(--accent)">На чём мы остановились</b>
+                <div class="row">
+                  <button class="btn" style="padding:2px 7px" onclick="editSnap()">✎</button>
+                  <button class="btn" id="pinBtn" style="padding:2px 7px" onclick="pinSnap()">📌</button>
+                </div>
+              </div>
+              <div id="snapText">Проектируем эволюцию ASTROSAND: 2-контурный бот + 4 вкладки. Код ещё не трогали, сначала согласуем визуал.</div>
+            </div>
+            <div class="card" style="padding:10px">
+              <b style="font-size:12px">Дела этой темы</b>
+              <div class="muted" style="margin-top:6px">☐ Этап 1: фиксы надёжности сервера<br>☐ Этап 1: живой ответ бота</div>
+            </div>
+            <div class="row">
+              <button class="btn" onclick="setApp('canvas')">⬡ Доска Brainstorm</button>
+              <button class="btn primary" onclick="alert('Открывает Telegram-бот уже с контекстом папки ASTROSAND')">✦ Обсудить в боте</button>
+            </div>
+          </div>
+
+          <div id="v-today" style="display:none">
+            <div class="muted" style="margin-bottom:8px">ГИБКИЕ ГРУППЫ ПРИВЫЧЕК</div>
+            <div class="habit"><span>Йога / Медитация (5 мин)</span><button class="btn primary" onclick="this.textContent=this.textContent==='1/1 ✓'?'0/1':'1/1 ✓'">1/1 ✓</button></div>
+            <div class="habit"><span>Подумать о себе без гаджетов</span><button class="btn" onclick="this.textContent=this.textContent==='1/1 ✓'?'0/1':'1/1 ✓'">0/1</button></div>
+            <div class="muted" style="margin:12px 0 8px">ГЛАВНЫЕ ДЕЛА ДНЯ (3–5)</div>
+            <div class="habit"><span>Согласовать макет ASTROSAND</span><span class="pill">Проекты</span></div>
+            <div class="habit"><span>Вечерняя прогулка без ноута</span><span class="pill">Отдых</span></div>
+          </div>
+
+          <div id="v-canvas" style="display:none">
+            <div class="card"><b>⬡ Brainstorm (Excalidraw)</b><p class="muted">Полноэкранные доски, привязанные к направлениям и проектам. Без лишних вложенных фреймов.</p></div>
+          </div>
+
+          <div id="v-summary" style="display:none">
+            <div class="card"><b>Выпуск месяца · Декабрь</b><p class="muted">Главная связка месяца: когда есть прогулки и сон, проекты двигаются без рывков.</p></div>
+            <div class="card hypo">
+              <b>Карта драйверов (вместо вкладки «Мысли»)</b>
+              <p class="muted" style="margin:6px 0 0">
+                <b style="color:var(--ok)">✦ Зажигает:</b> запуск нового, чувство уникальности<br>
+                <b style="color:var(--warn)">◌ Сопротивление:</b> рутинная полировка и анкеты<br>
+                <b style="color:var(--accent)">↻ Переключения:</b> смена задачи на 4–5 день без отдыха
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <nav class="p-nav">
+          <button class="active" data-v="desk" onclick="setApp('desk')">СТОЛ</button>
+          <button data-v="today" onclick="setApp('today')">СЕГОДНЯ</button>
+          <button data-v="canvas" onclick="setApp('canvas')">ХОЛСТ</button>
+          <button data-v="summary" onclick="setApp('summary')">ИТОГ</button>
+          <button onclick="alert('В Настройках хранится read-only архив старой вкладки «Мысли»')">⚙</button>
+        </nav>
+      </div>
+    </section>
+
+    <section id="tab-plan" class="panel">
+      <div class="card"><b>Этап 1 · Живой бот и надёжность</b><p class="muted">Бот отвечает по-человечески (текст + голос), тихо раскладывает дела в фоне, запоминает контекст 3–7 дней, скрываем ручную вкладку «Мысли» (архив остаётся в Настройках).</p></div>
+      <div class="card"><b>Этап 2 · Долгая память и гипотезы драйверов</b><p class="muted">Флешбэки из прошлых месяцев, карточка «На чём мы остановились» с ✎ / 📌, кнопка «Обсудить в боте», проверка гипотез «Карты драйверов» раз в 2 недели.</p></div>
+      <div class="card"><b>Этап 3 · Новый Mini App</b><p class="muted">4 вкладки (Стол · Сегодня · Холст · Итог), 8 сфер, Хаб-папки тем, гибкие группы привычек и зеркало «Карта драйверов» в Итоге.</p></div>
+    </section>
+  </div>
+
+  <script>
+    document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
+      document.querySelectorAll('.tab,.panel').forEach(el => el.classList.remove('active'));
+      b.classList.add('active');
+      document.getElementById('tab-' + b.dataset.tab).classList.add('active');
+    });
+    function setBotMode(m) {
+      document.getElementById('bot-new').style.display = m === 'new' ? 'block' : 'none';
+      document.getElementById('bot-old').style.display = m === 'old' ? 'block' : 'none';
+      document.getElementById('modeNew').classList.toggle('primary', m === 'new');
+      document.getElementById('modeOld').classList.toggle('primary', m === 'old');
+    }
+    function undoBot() {
+      const b = document.getElementById('undoBtn');
+      b.textContent = b.dataset.done ? '↩ Отменить' : '✓ Откатили (+2 убрано)';
+      b.dataset.done = b.dataset.done ? '' : '1';
+    }
+    function pickHypo(txt) { document.getElementById('hypoRes').textContent = txt; }
+    function setApp(v) {
+      ['desk','hub','today','canvas','summary'].forEach(id => {
+        document.getElementById('v-' + id).style.display = id === v ? 'block' : 'none';
+      });
+      document.querySelectorAll('.p-nav button[data-v]').forEach(b => b.classList.toggle('active', b.dataset.v === v));
+      const titles = { desk:'ASTROSAND · СТОЛ', hub:'ХАБ · ASTROSAND', today:'ASTROSAND · СЕГОДНЯ', canvas:'ASTROSAND · ХОЛСТ', summary:'ASTROSAND · ИТОГ' };
+      document.getElementById('pTitle').textContent = titles[v];
+    }
+    function openHub() { setApp('hub'); }
+    function toastEv() { document.getElementById('deskToast').textContent = '✓ +1 событие в сферу (без создания задачи)'; }
+    function toastView() { document.getElementById('deskToast').textContent = '✦ Взгляд со стороны: 4 дня перекос в Проекты, Отдых просел'; }
+    function pinSnap() {
+      const b = document.getElementById('pinBtn');
+      b.classList.toggle('primary');
+      b.textContent = b.classList.contains('primary') ? '📌 Заморожено' : '📌';
+    }
+    function editSnap() {
+      const el = document.getElementById('snapText');
+      const v = prompt('Правка «На чём мы остановились»:', el.textContent);
+      if (v) el.textContent = v;
+    }
+  </script>
+</body>
+</html>
