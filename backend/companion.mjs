@@ -37,24 +37,37 @@ export function createCompanion({
       .slice(-4)
       .map(([dt, v]) => `${dt}: ${MLAB[v] ?? v}`);
     const todayMood = [0, 1, 2, 3].includes(tr.moods?.[d]) ? tr.moods[d] : null;
-    return { date: d, spheres, openTasks, habits, moods, todayMood, folders: memory.getFoldersDigest(1600) };
+    return { date: d, spheres, openTasks, habits, moods, todayMood, folders: memory.getFoldersDigest(4500) };
   }
 
   async function replyLive(text, ctx) {
     const lowMoodNote = ctx.todayMood !== null && ctx.todayMood <= 1
       ? 'Сегодня у пользователя тяжёлое/подавленное состояние — НЕ давай советов и НЕ предлагай задачи, просто будь рядом по-человечески.'
       : '';
-    const system = `Ты живой, внимательный собеседник пользователя в ASTROSAND (на «ты», по-русски).
-Сегодня: ${ctx.date}. ${lowMoodNote}
-Правила тона:
-- Без коуч-воды, дежурных похвал («ты молодец», «отличный шаг»), пафоса и списков из 5 советов.
-- Отвечай коротко и естественно (2–4 предложения), как умный спокойный друг.
-- Опирайся на реальные факты из контекста ниже (папки тем, паузы, дела, настроение), но не перечисляй их как отчёт.
-- Если пользователь просто делится мыслью или усталостью — откликнись по сути, а не превращай всё в задачу.
+    const relevantNotes = memory.getRelevantFolderNotes ? memory.getRelevantFolderNotes(text, 2400) : '';
+    const notesBlock = relevantNotes
+      ? `\nРелевантные заметки из твоей памяти о Кирилле (используй естественно, без фраз «по данным из архива»):\n${relevantNotes}\n`
+      : '';
+    const archiveHit = memory.lookupArchive ? memory.lookupArchive(text, 1, 3400) : '';
+    const archiveBlock = archiveHit
+      ? `\nФрагмент из оригинального прошлого чата (подгружен по ссылке [[archive/...]] — используй только реальные детали оттуда, не додумывай ничего сверх текста):\n${archiveHit}\n`
+      : '';
+    const rulesDoc = memory.readFolder ? memory.readFolder('Правила ИИ') : null;
+    const customRules = (rulesDoc?.notes || rulesDoc?.summary || '').trim();
+    const toneBlock = customRules || [
+      '- Ты равный, внимательный собеседник Кирилла (на «ты», по-русски). Не учитель, не коуч и не «терапевт с кушеткой».',
+      '- НЕ начинай с пересказа его слов. Сразу по сути.',
+      '- Коротко: 2–4 предложения. Без лести, моралей, списков и эмодзи.',
+      '- Не тащи прошлое в обычный разговор; доставай его только при реальном повторе или импульсивном шаге.',
+    ].join('\n');
+    const system = `Сегодня: ${ctx.date}. ${lowMoodNote}
+Правила общения (из Правила ИИ.md):
+${toneBlock}
+Если в памяти ниже есть похожая прошлая ситуация или принятое решение — подсвети это естественно, без канцелярита и фраз «по данным из архива».
 
-Контекст папок (.md):
+Краткий обзор папок (.md):
 ${ctx.folders || 'пока пусто'}
-
+${notesBlock}${archiveBlock}
 Текущий трекер:
 - Дела на сейчас: ${ctx.openTasks.slice(0, 8).map((t) => t.text).join('; ') || 'нет'}
 - Привычки сегодня: ${ctx.habits.map((h) => `${h.name}(${h.doneToday ? '✓' : '○'})`).join(', ') || 'нет'}
@@ -67,7 +80,7 @@ ${ctx.folders || 'пока пусто'}
       system,
       messages,
       temperature: 0.65,
-      maxTokens: 450,
+      maxTokens: 1000,
     });
     return String(out || '').trim() || 'Слышу тебя. Расскажешь чуть подробнее?';
   }

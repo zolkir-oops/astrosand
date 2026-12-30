@@ -45,8 +45,8 @@ const DEMO_STATE_FILE = path.join(DATA_DIR, 'demo-state.json');
 const API_TOKEN = (process.env.API_TOKEN || '').trim();
 const NANOGPT_API_KEY = (process.env.NANOGPT_API_KEY || '').trim();
 const NANOGPT_BASE_URL = (process.env.NANOGPT_BASE_URL || 'https://nano-gpt.com/api/v1').replace(/\/+$/, '');
-const FAST_MODEL = (process.env.FAST_MODEL || 'gemini-3.5-flash-lite').trim();
-const COMPANION_MODEL = (process.env.COMPANION_MODEL || FAST_MODEL).trim();
+const FAST_MODEL = (process.env.FAST_MODEL || 'gemini-2.5-flash-lite').trim();
+const COMPANION_MODEL = (process.env.COMPANION_MODEL || 'google/gemini-4-helium').trim();
 const SUMMARY_MODEL = (process.env.SUMMARY_MODEL || 'gemini-2.5-pro').trim();
 
 const DISABLE_TG_BOT = String(process.env.DISABLE_TG_BOT || '').trim() === '1';
@@ -1603,6 +1603,40 @@ async function startTelegramBot() {
 }
 
 /* ---------------- HTTP сервер ---------------- */
+function mergeBrainstorm(prev, next) {
+  if (!next || next.v !== 1) return prev || null;
+  if (!prev || prev.v !== 1) {
+    return {
+      v: 1,
+      folders: Array.isArray(next.folders) ? next.folders : [],
+      boards: Array.isArray(next.boards) ? next.boards : [],
+    };
+  }
+  const delF = new Set(Array.isArray(next._deletedFolders) ? next._deletedFolders : []);
+  const delB = new Set(Array.isArray(next._deletedBoards) ? next._deletedBoards : []);
+  const fMap = new Map();
+  for (const f of (Array.isArray(prev.folders) ? prev.folders : [])) {
+    if (f && f.id && !delF.has(f.id)) fMap.set(f.id, f);
+  }
+  for (const f of (Array.isArray(next.folders) ? next.folders : [])) {
+    if (f && f.id && !delF.has(f.id)) fMap.set(f.id, f);
+  }
+  const bMap = new Map();
+  for (const b of (Array.isArray(prev.boards) ? prev.boards : [])) {
+    if (b && b.id && !delB.has(b.id)) bMap.set(b.id, b);
+  }
+  for (const b of (Array.isArray(next.boards) ? next.boards : [])) {
+    if (!b || !b.id || delB.has(b.id)) continue;
+    const old = bMap.get(b.id);
+    if (!old) { bMap.set(b.id, b); continue; }
+    const tNew = Date.parse(b.updatedAt || '') || 0;
+    const tOld = Date.parse(old.updatedAt || '') || 0;
+    if (tNew > tOld) bMap.set(b.id, b);
+    else if (tNew === tOld && b.scene && !old.scene) bMap.set(b.id, b);
+  }
+  return { v: 1, folders: [...fMap.values()], boards: [...bMap.values()] };
+}
+
 function readBody(req, limit = 5_000_000) {
   return new Promise((resolve, reject) => {
     const chunks = [];
@@ -1657,17 +1691,31 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, loadStore());
       }
       if (urlPath === '/api/state' && req.method === 'PUT') {
-        const body = JSON.parse((await readBody(req)) || '{}');
+        const body = JSON.parse((await readBody(req, 30_000_000)) || '{}');
         if (!body.tracker || !Array.isArray(body.tracker.spheres)) {
           return sendJson(res, 400, { ok: false, error: 'invalid state' });
         }
         const prev = loadStore();
         saveStore({
           tracker: body.tracker,
-          brainstorm: body.brainstorm || prev.brainstorm,
+          brainstorm: body.brainstorm ? mergeBrainstorm(prev.brainstorm, body.brainstorm) : prev.brainstorm,
           meta: prev.meta,
         });
         return sendJson(res, 200, { ok: true, updatedAt: new Date().toISOString() });
+      }
+      if (urlPath === '/api/brainstorm' && req.method === 'GET') {
+        const cur = loadStore();
+        return sendJson(res, 200, { ok: true, brainstorm: cur.brainstorm || null });
+      }
+      if (urlPath === '/api/brainstorm' && req.method === 'PUT') {
+        const body = JSON.parse((await readBody(req, 30_000_000)) || '{}');
+        if (!body || body.v !== 1 || !Array.isArray(body.boards) || !Array.isArray(body.folders)) {
+          return sendJson(res, 400, { ok: false, error: 'invalid brainstorm' });
+        }
+        const prev = loadStore();
+        const merged = mergeBrainstorm(prev.brainstorm, body);
+        saveStore({ ...prev, brainstorm: merged });
+        return sendJson(res, 200, { ok: true, brainstorm: merged, updatedAt: new Date().toISOString() });
       }
       if (urlPath === '/api/capture' && req.method === 'POST') {
         const body = JSON.parse((await readBody(req)) || '{}');

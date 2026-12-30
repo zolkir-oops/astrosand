@@ -1,247 +1,521 @@
 <!doctype html>
 <html lang="ru">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>ASTROSAND — Было → Стало</title>
-  <style>
-    :root {
-      --bg: #0e0e10; --card: #17171b; --card2: #202026; --border: #2c2c34;
-      --fg: #f2f2f5; --muted: #9898a6; --accent: #e5c99b; --ok: #6ee7b7; --warn: #fca5a5;
-    }
-    * { box-sizing: border-box; }
-    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif; background: var(--bg); color: var(--fg); font-size: 14px; line-height: 1.45; }
-    .wrap { max-width: 860px; margin: 0 auto; padding: 20px 16px 40px; }
-    h1 { margin: 0 0 6px; font-size: 20px; letter-spacing: .04em; }
-    .sub { color: var(--muted); margin: 0 0 18px; font-size: 13px; }
-    .tabs { display: flex; gap: 8px; margin-bottom: 18px; flex-wrap: wrap; }
-    .tab { background: var(--card); color: var(--muted); border: 1px solid var(--border); padding: 8px 14px; border-radius: 999px; cursor: pointer; font-size: 13px; }
-    .tab.active { background: var(--accent); color: #111; border-color: var(--accent); font-weight: 600; }
-    .panel { display: none; }
-    .panel.active { display: block; }
-    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
-    .pill { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
-    .pill.accent { border-color: var(--accent); color: var(--accent); }
-    .btn { background: var(--card2); color: var(--fg); border: 1px solid var(--border); padding: 6px 11px; border-radius: 10px; cursor: pointer; font-size: 12px; }
-    .btn:hover { border-color: var(--accent); }
-    .btn.primary { background: var(--accent); color: #111; border-color: var(--accent); font-weight: 600; }
-    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-    .muted { color: var(--muted); font-size: 12px; }
-    .chat { display: flex; flex-direction: column; gap: 10px; max-width: 520px; }
-    .msg { padding: 10px 12px; border-radius: 14px; font-size: 13px; max-width: 90%; }
-    .msg.user { align-self: flex-end; background: #263248; border: 1px solid #354766; }
-    .msg.bot { align-self: flex-start; background: var(--card2); border: 1px solid var(--border); }
-    .diff { margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: var(--bg); border: 1px dashed var(--border); font-size: 12px; display: none; }
-    .diff.open { display: block; }
-    .hypo { border-color: var(--accent); }
-    .phone { max-width: 410px; margin: 0 auto; background: #121215; border: 1px solid var(--border); border-radius: 26px; overflow: hidden; }
-    .p-head { padding: 12px 16px; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; font-weight: 600; font-size: 13px; letter-spacing: .05em; }
-    .p-body { padding: 14px; min-height: 410px; }
-    .p-nav { display: grid; grid-template-columns: repeat(4,1fr) 42px; border-top: 1px solid var(--border); background: #16161a; }
-    .p-nav button { background: none; border: none; color: var(--muted); padding: 10px 4px; font-size: 11px; cursor: pointer; }
-    .p-nav button.active { color: var(--accent); font-weight: 600; }
-    .spheres { display: grid; grid-template-columns: repeat(2,1fr); gap: 8px; margin: 10px 0; }
-    .sp { background: var(--card2); border: 1px solid var(--border); border-radius: 12px; padding: 10px; cursor: pointer; text-align: left; color: var(--fg); }
-    .sp:hover { border-color: var(--accent); }
-    .sp small { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
-    .snap { background: #1b1a16; border: 1px solid #4a402b; border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; font-size: 12px; }
-    .habit { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px; background: var(--card2); border-radius: 10px; margin-bottom: 8px; font-size: 13px; }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ASTROSAND v2 — Гибридный прототип</title>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Chakra+Petch:wght@500;600;700&family=PT+Sans:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#000;--ln:#2e3437;--ln2:#191e21;--tx:#f4f4f4;--mt:#7b8386;--c0:#262626;--c1:#6a6a6a;--c2:#b5b5b5;--c3:#fff;--text:"PT Sans",system-ui,sans-serif}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--tx);font-family:"Share Tech Mono",monospace;font-size:12px;text-transform:uppercase;letter-spacing:.05em;overflow-x:hidden}
+body{display:flex;justify-content:center;min-height:100vh;background-image:radial-gradient(rgba(255,255,255,.045) 1px,transparent 1px);background-size:16px 16px}
+#app{width:100%;max-width:430px;padding:10px 12px 98px;min-height:100vh;position:relative}
+button{font:inherit;letter-spacing:inherit;text-transform:inherit;color:var(--tx);background:transparent;border:1px solid var(--ln);border-radius:10px;padding:8px 10px;cursor:pointer;touch-action:manipulation}
+button:hover{background:#0f1314}button.pri{background:var(--tx);color:#000;border-color:var(--tx);font-weight:700}
+svg.ic{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round;flex:none;display:inline-block;vertical-align:middle}
+.topbar{display:flex;align-items:center;justify-content:space-between;padding:2px 2px 10px;border-bottom:1px solid var(--ln2);margin-bottom:8px}
+.brand{display:flex;align-items:center;gap:8px;font-family:"Chakra Petch",sans-serif;font-weight:600;font-size:13px;letter-spacing:.2em}
+.spin{animation:sp 26s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}
+.top-r{display:flex;align-items:center;gap:8px;font-size:10px;color:var(--mt)}
+.gear{width:28px;height:28px;border-radius:50%;padding:0;display:flex;align-items:center;justify-content:center;color:#9aa1a4}
+.fr{border:1px solid var(--ln);border-radius:14px;overflow:hidden;margin-bottom:12px;position:relative;background:rgba(5,7,8,.82);backdrop-filter:blur(2px)}
+.fr-pad{padding:12px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 12px;border-bottom:1px solid var(--ln2);font-size:9.5px;letter-spacing:.08em;color:var(--tx)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--ln2)}
+.stats>div{padding:10px 8px;text-align:center;font-size:8.5px;color:var(--mt);letter-spacing:.06em;border-left:1px solid var(--ln2)}
+.stats>div:first-child{border-left:0}
+.stats b{display:block;font-family:"Chakra Petch",sans-serif;font-weight:600;font-size:19px;color:#fff;margin-top:3px;line-height:1;font-variant-numeric:tabular-nums}
+.addbtn{display:block;width:100%;border:0;border-top:1px solid var(--ln2);border-radius:0;padding:12px;font-size:9.5px;color:var(--mt);letter-spacing:.08em;background:transparent}
+.addbtn:hover,.addbtn:active{background:#0f1314;color:#fff}
+.sphhead{display:flex;align-items:center;gap:10px;padding:14px 12px}
+.sphhead .shp{width:26px;height:26px;display:flex;align-items:center;justify-content:center;flex:none}
+.sphname{font-family:"Chakra Petch",sans-serif;font-weight:600;font-size:22px;letter-spacing:.09em;line-height:1.1;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sphedit{flex:none;width:32px;height:32px;border-radius:9px;display:flex;align-items:center;justify-content:center;padding:0;font-size:12px}
+.memstrip{margin:0 12px 12px;padding:9px 11px;border-left:2px solid #fff;background:#090c0e}
+.srow{padding:11px 12px;border-top:1px solid var(--ln2);cursor:pointer;display:block;width:100%;border-left:0;border-right:0;border-bottom:0;border-radius:0;text-align:left;background:transparent}
+.srow:first-of-type{border-top:0}.srow:hover{background:#0b0f11}
+.sline{display:flex;align-items:center;gap:9px}
+.sline .sname{font-family:"Chakra Petch",sans-serif;font-weight:600;font-size:13.5px;letter-spacing:.07em;flex:1;min-width:0}
+.sline .scnt{font-size:9.5px;color:var(--mt);font-variant-numeric:tabular-nums}
+.sline .scnt b{color:#fff;font-size:12px;margin-right:3px}
+.lvl{font-size:8px;padding:1px 5px;border:1px solid var(--ln);border-radius:4px;color:var(--mt);letter-spacing:.09em}
+.lvl.d{border-color:#7d878c;color:#dfe4e7}.lvl.p{border-color:#444d52;color:#9aa1a4}
+.dtabs{display:flex;gap:14px;overflow-x:auto;padding:0 12px;border-bottom:1px solid var(--ln2);scrollbar-width:none;background:#060809}
+.dtabs::-webkit-scrollbar{display:none}
+.dtabs button{flex:none;border:0;border-bottom:2px solid transparent;border-radius:0;padding:10px 2px 8px;font-size:9.5px;color:var(--mt);background:transparent}
+.dtabs button.on{color:#fff;border-bottom-color:#fff}
+.sandstrip{display:flex;height:6px;gap:2px;margin:10px 12px 4px;border-radius:3px;overflow:hidden;background:#101417}
+.sandstrip i{display:block;height:100%;background:#fff;transition:opacity .2s}
+.sandlabs{display:flex;gap:10px;padding:0 12px 10px;font-size:8.5px;color:var(--mt);flex-wrap:wrap}
+.dirbox{border-top:1px solid var(--ln2)}
+.dirhead{display:flex;align-items:center;gap:8px;padding:11px 12px;background:#0b0f11;border-left:3px solid #fff}
+.dirname{font-family:"Chakra Petch",sans-serif;font-weight:600;font-size:15px;letter-spacing:.06em;flex:1;min-width:0;color:#fff}
+.tree{margin:0 10px 10px 18px;padding-left:12px;border-left:1px solid var(--ln)}
+.pcard{position:relative;margin-top:8px;border:1px solid var(--ln);border-radius:10px;background:#06090b;overflow:hidden}
+.pcard::before{content:"";position:absolute;left:-12px;top:21px;width:12px;height:1px;background:var(--ln)}
+.pcard.open{border-color:#5d676c}
+.phead{display:flex;flex-direction:column;gap:6px;padding:10px 11px;cursor:pointer}
+.pname{font-family:"Chakra Petch",sans-serif;font-weight:600;font-size:14px;letter-spacing:.05em;color:#fff}
+.pbar{height:8px;border:1px solid var(--ln);border-radius:999px;overflow:hidden;position:relative;background:#0b0e0f}
+.pbar i{position:absolute;left:0;top:0;bottom:0;background:var(--tx);transition:width .3s}
+.stg{border-top:1px solid var(--ln2);padding:9px 11px 7px;background:#040608}
+.stghead{display:flex;align-items:center;gap:8px}
+.stgck{width:20px;height:20px;border-radius:50%;border:1px solid #6c7477;background:transparent;padding:0;flex:none;display:flex;align-items:center;justify-content:center;font-size:10px;color:#000}
+.stgck.on{background:var(--tx);border-color:var(--tx)}
+.stgname{flex:1;min-width:0;font-family:var(--text);font-size:13px;text-transform:none;color:#f2f2f2}
+.stg.done .stgname{color:#6f777a;text-decoration:line-through;text-decoration-color:#3a3f42}
+.stgtasks{margin:5px 0 0 28px}
+.ptask{display:flex;align-items:center;gap:8px;padding:5px 0;border-top:1px solid var(--ln2)}
+.ptask:first-child{border-top:0}
+.ptask .chk{width:15px;height:15px}
+.ptxt{flex:1;min-width:0;font-family:var(--text);font-size:12.5px;text-transform:none;color:#cfd5d8}
+.ptask.done .ptxt{color:#6f777a;text-decoration:line-through}
+.prose{font-family:var(--text);text-transform:none;letter-spacing:.01em;font-size:13.5px;line-height:1.45}
+.mt{color:var(--mt)}.sm{font-size:10px}.row{display:flex;gap:7px;align-items:center;flex-wrap:wrap}.spb{justify-content:space-between}
+.pill{font-size:9.5px;padding:3px 7px;border:1px solid var(--ln);border-radius:999px;color:var(--mt);display:inline-flex;align-items:center;gap:4px}
+.pill.on{border-color:#fff;color:#fff}.view{display:none}.view.on{display:block}
+#nav{position:fixed;bottom:10px;left:50%;transform:translateX(-50%);width:calc(100% - 20px);max-width:410px;display:grid;grid-template-columns:repeat(5,1fr);background:rgba(6,8,10,.92);backdrop-filter:blur(10px);border:1px solid var(--ln);border-radius:999px;padding:6px 6px 8px;z-index:30}
+#nav button{border:0;border-radius:999px;padding:6px 2px 8px;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:8.5px;color:var(--mt);position:relative;background:transparent}
+#nav button.on{color:#fff}#nav button.on::after{content:"";position:absolute;bottom:2px;width:4px;height:4px;border-radius:50%;background:#fff}
+#nav svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.78);display:none;align-items:flex-end;justify-content:center;z-index:50}
+.modal.on{display:flex}.sheet{width:100%;max-width:430px;background:#050708;border:1px solid var(--ln);border-bottom:0;border-radius:18px 18px 0 0;padding:16px 14px 24px;max-height:86vh;overflow:auto}
+#toast{position:fixed;top:14px;left:50%;transform:translateX(-50%);background:#fff;color:#000;padding:8px 12px;border-radius:999px;font-size:10.5px;display:none;align-items:center;gap:10px;z-index:70;max-width:94vw;white-space:nowrap}
+#toast.on{display:flex}#toast button{border:1px solid #000;color:#000;padding:2px 7px;border-radius:999px;font-size:9.5px;background:transparent}
+.subnav{position:sticky;top:0;z-index:15;display:flex;border:1px solid var(--ln);border-radius:12px;margin-bottom:12px;overflow:hidden;overflow-x:auto;background:rgba(5,7,8,.96);backdrop-filter:blur(8px);scrollbar-width:none}
+.subnav::-webkit-scrollbar{display:none}
+.subnav button{flex:1 0 auto;border:0;border-left:1px solid var(--ln);border-radius:0;padding:10px 10px;font-size:8.5px;color:var(--mt);white-space:nowrap;letter-spacing:.05em;display:inline-flex;align-items:center;justify-content:center;gap:5px;background:transparent}
+.subnav button:first-child{border-left:0}
+.subnav button.on{background:var(--tx);color:#000;font-weight:700}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid var(--ln);border-radius:10px;overflow:hidden;background:#07090b}
+.seg button{border:0;border-radius:0;padding:6px 4px;font-size:9.5px;color:var(--mt)}
+.seg button.on{background:#fff;color:#000;font-weight:700}
+.wheel-wrap{display:flex;flex-direction:column;align-items:center;padding:6px 0 2px}
+.wheel-wrap svg text{font-family:"Share Tech Mono",monospace;font-size:8px;fill:#9aa1a4;letter-spacing:.06em;cursor:pointer}
+.hrow{display:flex;align-items:center;gap:9px;padding:9px 10px;border:1px solid var(--ln);border-radius:10px;margin-bottom:6px;background:rgba(8,11,13,.85)}
+.chk{width:17px;height:17px;border-radius:50%;padding:0;flex:none;border:1px solid var(--ln);background:transparent}
+.chk.on{background:#fff;border-color:#fff}
+.bar{height:2px;background:#1c2225;margin-top:4px;position:relative;border-radius:1px}.bar i{position:absolute;left:0;top:0;bottom:0;background:#fff;border-radius:1px}
+details.fold>summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;font-size:10px;color:var(--mt)}
+details.fold>summary::-webkit-details-marker{display:none}
+.sphchips{display:flex;gap:6px;overflow-x:auto;padding:2px 0 8px;margin-bottom:8px;scrollbar-width:none;border-bottom:1px solid var(--ln2)}
+.sphchips::-webkit-scrollbar{display:none}
+.sphchips button{flex:none;height:27px;padding:0 9px;border-radius:999px;font-size:9.5px;display:inline-flex;align-items:center;gap:4px;color:var(--mt)}
+.sphchips button.on{background:#fff;color:#000;border-color:#fff;font-weight:700}
+.chatfeed{display:flex;flex-direction:column;gap:10px;padding-bottom:112px}
+.quote{align-self:flex-end;max-width:90%;padding:8px 11px;border-right:2px solid #fff;background:#0b0e0f;border-radius:10px 2px 2px 10px}
+.quote .meta,.aihead{font-family:"Share Tech Mono",monospace;font-size:9px;color:var(--mt);display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:5px;font-variant-numeric:tabular-nums}
+.prop{margin-top:9px;padding-top:8px;border-top:1px dashed var(--ln)}
+.dock{position:fixed;bottom:70px;left:50%;transform:translateX(-50%);width:calc(100% - 20px);max-width:410px;z-index:25;background:rgba(4,6,7,.95);backdrop-filter:blur(8px);border:1px solid var(--ln);border-radius:16px;padding:7px 8px;display:none;flex-direction:column;gap:6px}
+.dock.on{display:flex}
+.dock-in{display:flex;gap:6px;align-items:center}
+.dock-in input{flex:1;min-width:0;background:#0b0e0f;border:1px solid var(--ln);color:#fff;border-radius:999px;padding:8px 12px;font-family:var(--text);font-size:13.5px;outline:0}
+.mic{width:36px;height:36px;border-radius:50%;padding:0;display:flex;align-items:center;justify-content:center;flex:none}
+.mic.rec{background:#fff;color:#000;border-color:#fff;animation:astP 1s infinite}
+@keyframes astP{0%,100%{box-shadow:0 0 0 0 rgba(255,255,255,.55)}50%{box-shadow:0 0 0 7px rgba(255,255,255,0)}}
+/* EXTRA_CSS */
+</style>
 </head>
 <body>
-  <div class="wrap">
-    <h1>ASTROSAND · Было → Стало</h1>
-    <p class="sub">Интерактивный макет: живой ИИ-собеседник в Telegram и обновлённый Mini App на 4 вкладки.</p>
-    <div class="tabs">
-      <button class="tab active" data-tab="bot">1. Telegram-бот</button>
-      <button class="tab" data-tab="app">2. Mini App (4 вкладки)</button>
-      <button class="tab" data-tab="plan">3. План (3 этапа)</button>
+<div id="app">
+  <header class="topbar">
+    <div class="brand" onclick="go('home')" style="cursor:pointer">
+      <svg class="spin" width="18" height="18" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="#fff" stroke-width="1.6" stroke-dasharray="2 3"/></svg>
+      <span>ASTROSAND</span>
     </div>
-
-    <section id="tab-bot" class="panel active">
-      <div class="row" style="margin-bottom:12px">
-        <button class="btn primary" id="modeNew" onclick="setBotMode('new')">Стало · Живой собеседник</button>
-        <button class="btn" id="modeOld" onclick="setBotMode('old')">Было · Сухой регистратор</button>
-      </div>
-
-      <div id="bot-old" class="card" style="display:none">
-        <div class="chat">
-          <div class="msg user">Весь день кодил ASTROSAND, глаза уже слипаются. Вечером прогулялись с девушкой, стало легче.</div>
-          <div class="msg bot" style="font-family:monospace;font-size:12px">
-            Записал:<br>
-            • Задачи: (нет)<br>
-            • Графа «Заряжает»: прогулка<br>
-            • Самочувствие: 2/5 (устал)
-          </div>
-        </div>
-        <p class="muted" style="margin:10px 0 0">Ощущение анкеты и отчёта «для галочки» — бот ничего не понимает про твой контекст.</p>
-      </div>
-
-      <div id="bot-new" class="card">
-        <div class="chat">
-          <div class="msg user">Весь день кодил ASTROSAND, глаза уже слипаются. Вечером прогулялись с девушкой, стало легче.</div>
-          <div class="msg bot">
-            Ты уже 4-й день плотно в коде без нормального отдыха и просел по состоянию — может, сегодня вообще не открывать ноут?<br><br>
-            Кстати, <span style="color:var(--accent)">5 месяцев назад</span> ты почти так же горел идеей X и выгорел ровно на 5-й день. Прогулку засчитал как событие в «Отдых» и «Отношения».
-            <div class="row" style="margin-top:10px">
-              <button class="btn" onclick="document.getElementById('botDiff').classList.toggle('open')">📎 +2 в трекер</button>
-              <button class="btn" id="undoBtn" onclick="undoBot()">↩ Отменить</button>
-            </div>
-            <div id="botDiff" class="diff">
-              • Событие «Прогулка с девушкой» → <b>+1 Отдых, +1 Отношения</b><br>
-              • Состояние: <b>усталость → лучше после прогулки</b><br>
-              • Сигнал в фон (тихо): <i>перегруз от кода, восстановление через прогулку</i>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div class="card hypo">
-        <div class="row" style="justify-content:space-between;margin-bottom:6px">
-          <b>✦ Проверка гипотезы · Карта драйверов</b>
-          <span class="pill accent">не чаще 1 раза в 2 недели</span>
-        </div>
-        <p style="margin:0 0 10px">Похоже, в новых проектах тебя сильнее всего зажигает не сам результат, а момент новизны и ощущение, что делаешь уникальную штуку. Как только начинается рутина — энергия падает. Похоже на правду?</p>
-        <div class="row">
-          <button class="btn primary" onclick="pickHypo('Закрепил в Карте драйверов ✓')">Да, в точку</button>
-          <button class="btn" onclick="pickHypo('Уточним на следующих примерах ~')">Почти</button>
-          <button class="btn" onclick="pickHypo('Отбросил гипотезу, не сохраняю ✕')">Мимо</button>
-          <span id="hypoRes" class="muted"></span>
-        </div>
-      </div>
-    </section>
-
-    <section id="tab-app" class="panel">
-      <p class="muted" style="margin:0 0 12px">Вместо 6 вкладок — 4 (`СТОЛ · СЕГОДНЯ · ХОЛСТ · ИТОГ`). Вкладка «Мысли» убрана из меню (старые записи → архив в ⚙). Нажми на «Проекты», чтобы открыть Хаб-папку.</p>
-      <div class="phone">
-        <div class="p-head">
-          <span id="pTitle">ASTROSAND · СТОЛ</span>
-          <span class="pill accent">4 вкладки</span>
-        </div>
-
-        <div class="p-body">
-          <div id="v-desk">
-            <div class="row" style="justify-content:space-between;margin-bottom:8px">
-              <button class="btn primary" onclick="toastEv()">+ Событие</button>
-              <button class="btn" onclick="toastView()">✦ Взгляд со стороны</button>
-            </div>
-            <div id="deskToast" class="muted" style="margin-bottom:8px;color:var(--ok)"></div>
-            <div class="spheres">
-              <button class="sp" onclick="openHub()"><b>Проекты ›</b><small>Кодинг · ASTROSAND (+4)</small></button>
-              <button class="sp"><b>Здоровье</b><small>Тело / Менталка (+3)</small></button>
-              <button class="sp"><b>Отдых</b><small>Прогулка (+2)</small></button>
-              <button class="sp"><b>Спорт</b><small>Йога 5 мин (+2)</small></button>
-              <button class="sp"><b>Творчество</b><small>Музыка (+1)</small></button>
-              <button class="sp"><b>Отношения</b><small>Прогулка (+2)</small></button>
-              <button class="sp"><b>Блог</b><small>На паузе · дерматит</small></button>
-              <button class="sp"><b>Дом</b><small>Порядок (+1)</small></button>
-            </div>
-          </div>
-
-          <div id="v-hub" style="display:none">
-            <button class="btn" style="margin-bottom:10px" onclick="setApp('desk')">‹ Назад на Стол</button>
-            <div class="snap">
-              <div class="row" style="justify-content:space-between;margin-bottom:6px">
-                <b style="color:var(--accent)">На чём мы остановились</b>
-                <div class="row">
-                  <button class="btn" style="padding:2px 7px" onclick="editSnap()">✎</button>
-                  <button class="btn" id="pinBtn" style="padding:2px 7px" onclick="pinSnap()">📌</button>
-                </div>
-              </div>
-              <div id="snapText">Проектируем эволюцию ASTROSAND: 2-контурный бот + 4 вкладки. Код ещё не трогали, сначала согласуем визуал.</div>
-            </div>
-            <div class="card" style="padding:10px">
-              <b style="font-size:12px">Дела этой темы</b>
-              <div class="muted" style="margin-top:6px">☐ Этап 1: фиксы надёжности сервера<br>☐ Этап 1: живой ответ бота</div>
-            </div>
-            <div class="row">
-              <button class="btn" onclick="setApp('canvas')">⬡ Доска Brainstorm</button>
-              <button class="btn primary" onclick="alert('Открывает Telegram-бот уже с контекстом папки ASTROSAND')">✦ Обсудить в боте</button>
-            </div>
-          </div>
-
-          <div id="v-today" style="display:none">
-            <div class="muted" style="margin-bottom:8px">ГИБКИЕ ГРУППЫ ПРИВЫЧЕК</div>
-            <div class="habit"><span>Йога / Медитация (5 мин)</span><button class="btn primary" onclick="this.textContent=this.textContent==='1/1 ✓'?'0/1':'1/1 ✓'">1/1 ✓</button></div>
-            <div class="habit"><span>Подумать о себе без гаджетов</span><button class="btn" onclick="this.textContent=this.textContent==='1/1 ✓'?'0/1':'1/1 ✓'">0/1</button></div>
-            <div class="muted" style="margin:12px 0 8px">ГЛАВНЫЕ ДЕЛА ДНЯ (3–5)</div>
-            <div class="habit"><span>Согласовать макет ASTROSAND</span><span class="pill">Проекты</span></div>
-            <div class="habit"><span>Вечерняя прогулка без ноута</span><span class="pill">Отдых</span></div>
-          </div>
-
-          <div id="v-canvas" style="display:none">
-            <div class="card"><b>⬡ Brainstorm (Excalidraw)</b><p class="muted">Полноэкранные доски, привязанные к направлениям и проектам. Без лишних вложенных фреймов.</p></div>
-          </div>
-
-          <div id="v-summary" style="display:none">
-            <div class="card"><b>Выпуск месяца · Декабрь</b><p class="muted">Главная связка месяца: когда есть прогулки и сон, проекты двигаются без рывков.</p></div>
-            <div class="card hypo">
-              <b>Карта драйверов (вместо вкладки «Мысли»)</b>
-              <p class="muted" style="margin:6px 0 0">
-                <b style="color:var(--ok)">✦ Зажигает:</b> запуск нового, чувство уникальности<br>
-                <b style="color:var(--warn)">◌ Сопротивление:</b> рутинная полировка и анкеты<br>
-                <b style="color:var(--accent)">↻ Переключения:</b> смена задачи на 4–5 день без отдыха
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <nav class="p-nav">
-          <button class="active" data-v="desk" onclick="setApp('desk')">СТОЛ</button>
-          <button data-v="today" onclick="setApp('today')">СЕГОДНЯ</button>
-          <button data-v="canvas" onclick="setApp('canvas')">ХОЛСТ</button>
-          <button data-v="summary" onclick="setApp('summary')">ИТОГ</button>
-          <button onclick="alert('В Настройках хранится read-only архив старой вкладки «Мысли»')">⚙</button>
-        </nav>
-      </div>
-    </section>
-
-    <section id="tab-plan" class="panel">
-      <div class="card"><b>Этап 1 · Живой бот и надёжность</b><p class="muted">Бот отвечает по-человечески (текст + голос), тихо раскладывает дела в фоне, запоминает контекст 3–7 дней, скрываем ручную вкладку «Мысли» (архив остаётся в Настройках).</p></div>
-      <div class="card"><b>Этап 2 · Долгая память и гипотезы драйверов</b><p class="muted">Флешбэки из прошлых месяцев, карточка «На чём мы остановились» с ✎ / 📌, кнопка «Обсудить в боте», проверка гипотез «Карты драйверов» раз в 2 недели.</p></div>
-      <div class="card"><b>Этап 3 · Новый Mini App</b><p class="muted">4 вкладки (Стол · Сегодня · Холст · Итог), 8 сфер, Хаб-папки тем, гибкие группы привычек и зеркало «Карта драйверов» в Итоге.</p></div>
-    </section>
+    <div class="top-r">
+      <span id="subTitle">ГЛАВНАЯ</span><span>·</span><span>29 ДЕК</span>
+      <button class="gear" onclick="openModal('m-set')" title="Настройки"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1"/></svg></button>
+    </div>
+  </header>
+  <main>
+    <section id="v-home" class="view on"><div id="homeTabs" class="subnav"></div><div id="homeBody"></div></section>
+    <section id="v-tasks" class="view"><div id="tasksBody"></div></section>
+    <section id="v-chat" class="view"><div id="chatCtx" class="sphchips"></div><div id="chatFeed" class="chatfeed"></div></section>
+    <section id="v-canvas" class="view"><div id="canvasBody"></div></section>
+    <section id="v-summary" class="view"><div id="sumBody"></div></section>
+  </main>
+  <nav id="nav">
+    <button class="on" data-v="home" onclick="go('home')"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>ГЛАВНАЯ</button>
+    <button data-v="tasks" onclick="go('tasks')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="1" fill="currentColor"/></svg>ДЕЛА</button>
+    <button data-v="chat" onclick="go('chat')"><svg viewBox="0 0 24 24"><path d="M12 3l2.1 6.9L21 12l-6.9 2.1L12 21l-2.1-6.9L3 12l6.9-2.1z"/></svg>ЧАТ</button>
+    <button data-v="canvas" onclick="go('canvas')"><svg viewBox="0 0 24 24"><polygon points="12 3 20 7.5 20 16.5 12 21 4 16.5 4 7.5"/></svg>ХОЛСТ</button>
+    <button data-v="summary" onclick="go('summary')"><svg viewBox="0 0 24 24"><circle cx="5" cy="17" r="2"/><circle cx="12" cy="7" r="2"/><circle cx="19" cy="14" r="2"/><path d="M6.4 15.4L10.7 8.7M13.5 8.5L17.6 12.6"/></svg>ИТОГ</button>
+  </nav>
+</div>
+<div id="toast"></div>
+<div id="m-set" class="modal" onclick="if(event.target===this)closeModals()">
+  <div class="sheet">
+    <div class="row spb" style="margin-bottom:10px"><b>НАСТРОЙКИ · ПАМЯТЬ</b><button onclick="closeModals()">✕</button></div>
+    <div class="prose mt" style="font-size:12.5px">• Голос озвучки: Русский (Web Speech / Edge TTS)<br>• Режим данных: ?test=1 (единый STATE)<br>• Старая вкладка «Мысли» сохранена в ИТОГ → АРХИВ<br>• Букмарклет для Gemini (ПК): выделение → ↑ ИЗ GEMINI</div>
   </div>
-
-  <script>
-    document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
-      document.querySelectorAll('.tab,.panel').forEach(el => el.classList.remove('active'));
-      b.classList.add('active');
-      document.getElementById('tab-' + b.dataset.tab).classList.add('active');
-    });
-    function setBotMode(m) {
-      document.getElementById('bot-new').style.display = m === 'new' ? 'block' : 'none';
-      document.getElementById('bot-old').style.display = m === 'old' ? 'block' : 'none';
-      document.getElementById('modeNew').classList.toggle('primary', m === 'new');
-      document.getElementById('modeOld').classList.toggle('primary', m === 'old');
-    }
-    function undoBot() {
-      const b = document.getElementById('undoBtn');
-      b.textContent = b.dataset.done ? '↩ Отменить' : '✓ Откатили (+2 убрано)';
-      b.dataset.done = b.dataset.done ? '' : '1';
-    }
-    function pickHypo(txt) { document.getElementById('hypoRes').textContent = txt; }
-    function setApp(v) {
-      ['desk','hub','today','canvas','summary'].forEach(id => {
-        document.getElementById('v-' + id).style.display = id === v ? 'block' : 'none';
-      });
-      document.querySelectorAll('.p-nav button[data-v]').forEach(b => b.classList.toggle('active', b.dataset.v === v));
-      const titles = { desk:'ASTROSAND · СТОЛ', hub:'ХАБ · ASTROSAND', today:'ASTROSAND · СЕГОДНЯ', canvas:'ASTROSAND · ХОЛСТ', summary:'ASTROSAND · ИТОГ' };
-      document.getElementById('pTitle').textContent = titles[v];
-    }
-    function openHub() { setApp('hub'); }
-    function toastEv() { document.getElementById('deskToast').textContent = '✓ +1 событие в сферу (без создания задачи)'; }
-    function toastView() { document.getElementById('deskToast').textContent = '✦ Взгляд со стороны: 4 дня перекос в Проекты, Отдых просел'; }
-    function pinSnap() {
-      const b = document.getElementById('pinBtn');
-      b.classList.toggle('primary');
-      b.textContent = b.classList.contains('primary') ? '📌 Заморожено' : '📌';
-    }
-    function editSnap() {
-      const el = document.getElementById('snapText');
-      const v = prompt('Правка «На чём мы остановились»:', el.textContent);
-      if (v) el.textContent = v;
-    }
-  </script>
+</div>
+<div id="chatDock" class="dock">
+  <div class="row spb" style="gap:5px">
+    <button style="padding:4px 8px;font-size:9px;flex:1" onclick="makeDigestNow()">✦ ПОДВЕСТИ ИТОГ</button>
+    <button style="padding:4px 8px;font-size:9px;flex:1" onclick="openGem(activeMdName())">↑ ИЗ GEMINI</button>
+  </div>
+  <div class="dock-in">
+    <input id="chatIn" placeholder="Мысль, голос или вопрос..." onkeydown="if(event.key==='Enter')sendMsg()">
+    <button class="mic" onclick="sendMsg()" title="Отправить"><svg class="ic" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+    <button id="micBtn" class="mic" onclick="toggleMic()" title="Голосовой ввод"><svg class="ic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+  </div>
+</div>
+<div id="m-md" class="modal" onclick="if(event.target===this)closeModals()">
+  <div class="sheet">
+    <div class="row spb" style="margin-bottom:10px"><b id="mdTitle">ПАМЯТЬ .MD</b><button onclick="closeModals()">✕</button></div>
+    <pre id="mdBody" class="prose" style="white-space:pre-wrap;margin:0;color:#d6dbde;font-size:12.5px"></pre>
+  </div>
+</div>
+<div id="m-gem" class="modal" onclick="if(event.target===this)closeModals()">
+  <div class="sheet">
+    <div class="row spb" style="margin-bottom:8px"><b id="gemTitle">↑ ДОПИСАТЬ ИЗ GEMINI</b><button onclick="closeModals()">✕</button></div>
+    <div id="gemStep1">
+      <div class="row" style="margin-bottom:8px">
+        <button style="padding:5px 9px;font-size:9.5px" onclick="gemPaste()">ИЗ БУФЕРА</button>
+        <button style="padding:5px 9px;font-size:9.5px" onclick="gemSample()">ПРИМЕР ИЗ GEMINI</button>
+        <button style="padding:5px 9px;font-size:9.5px" onclick="$('gemFile').click()">.MD / .TXT</button>
+        <input id="gemFile" type="file" accept=".md,.txt" style="display:none" onchange="gemLoadFile(this)">
+      </div>
+      <textarea id="gemIn" rows="5" class="prose" style="width:100%;background:#0b0e0f;border:1px solid var(--ln);color:#fff;border-radius:10px;padding:10px;margin-bottom:9px;font-size:13px" placeholder="Вставь ответ или диалог из Gemini — разложу по папкам и допишу без затирания старого..."></textarea>
+      <button class="pri" style="width:100%" onclick="gemPreview()">РАЗОБРАТЬ →</button>
+    </div>
+    <div id="gemStep2" style="display:none">
+      <div class="mt sm" style="margin-bottom:8px">ПРЕВЬЮ ДОЗАПИСИ (СТАРОЕ СОХРАНЯЕТСЯ)</div>
+      <div id="gemPatches"></div>
+      <label class="row mt sm" style="margin:8px 0 10px;cursor:pointer"><input type="checkbox" id="gemSumToo" checked> обновлять «На чём остановились» (если не PIN)</label>
+      <div class="row"><button onclick="$('gemStep2').style.display='none';$('gemStep1').style.display='block'">‹ НАЗАД</button><button class="pri" style="flex:1" onclick="gemCommit()">✓ ДОПИСАТЬ</button></div>
+    </div>
+  </div>
+</div>
+<!-- EXTRA_MODALS -->
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const S = {
+  tab:'home', sphere:'proj', dirFilter:'all', openProj:'p1', period:'month', taskSeg:'today', sumSeg:'day', chatCtx:'all', mood:2,
+  spheres:[
+    {id:'proj',name:'ПРОЕКТЫ',val:82,cnt:11,tod:2,tot:47,shape:'sq',md:'ASTROSAND.md'},
+    {id:'hlth',name:'ЗДОРОВЬЕ',val:64,cnt:7,tod:1,tot:31,shape:'ci',md:'Здоровье.md'},
+    {id:'rest',name:'ОТДЫХ',val:46,cnt:5,tod:1,tot:24,shape:'hf',md:'Отдых.md'},
+    {id:'sprt',name:'СПОРТ',val:52,cnt:6,tod:1,tot:29,shape:'tr',md:'Спорт.md'},
+    {id:'crea',name:'ТВОРЧЕСТВО',val:28,cnt:3,tod:0,tot:14,shape:'dm',md:'Творчество.md'},
+    {id:'blog',name:'БЛОГ',val:18,cnt:2,tod:0,tot:9,shape:'hx',md:'Видеоблог.md'}
+  ],
+  directions:[
+    {id:'d_dev',name:'Разработка',sphereIds:['proj'],weight:65,brainFolderId:'dir-dev'},
+    {id:'d_ai',name:'ИИ и Контент',sphereIds:['proj','blog'],weight:35,brainFolderId:'dir-ai'},
+    {id:'d_rec',name:'Восстановление',sphereIds:['hlth','rest'],weight:100,brainFolderId:'dir-rec'},
+    {id:'d_body',name:'Движение',sphereIds:['sprt'],weight:100,brainFolderId:'dir-body'}
+  ],
+  projects:[
+    {id:'p1',name:'ASTROSAND v2',sphereId:'proj',directionId:'d_dev',brainBoardId:'proj-p1',stages:[
+      {id:'s1',text:'Базовая память .md и бот (Этап 1)',done:true,tasks:[]},
+      {id:'s2',text:'Вкладки: Сфера → Направление → Проект',done:false,tasks:[
+        {id:'pt1',text:'Утвердить визуал иерархии в прототипе',done:false},
+        {id:'pt2',text:'Перенести стили .dirbox и .pcard в index.html',done:false}
+      ]},
+      {id:'s3',text:'Голосовой ввод + TTS на сервере',done:false,tasks:[]}
+    ]},
+    {id:'p2',name:'Интеграция Brainstorm',sphereId:'proj',directionId:'d_dev',brainBoardId:'proj-p2',stages:[
+      {id:'s4',text:'Синхронизация папок и досок',done:true,tasks:[]},
+      {id:'s5',text:'Экспорт стикеров в задачи',done:false,tasks:[]}
+    ]},
+    {id:'p3',name:'ИИ-память и Gemini',sphereId:'proj',directionId:'d_ai',brainBoardId:'proj-p3',stages:[
+      {id:'s6',text:'Периодические итоги из чата',done:false,tasks:[{id:'pt3',text:'Авто-итог дня в 23:00',done:false}]},
+      {id:'s7',text:'Импорт ↑ ИЗ GEMINI (merge)',done:true,tasks:[]}
+    ]},
+    {id:'p4',name:'Личная база заметок',sphereId:'proj',directionId:null,brainBoardId:'proj-p4',stages:[
+      {id:'s8',text:'Разобрать старые черновики',done:false,tasks:[]}
+    ]},
+    {id:'p5',name:'Короткие ролики',sphereId:'blog',directionId:'d_ai',brainBoardId:'proj-p5',stages:[
+      {id:'s9',text:'Сценарий первого разбора',done:false,tasks:[]}
+    ]}
+  ],
+  mds:{
+    'ASTROSAND.md':{sphere:'proj',pinned:false,updated:'29 дек · 02:10',sum:'Скрещиваем готовый index.html с чатом, сферами-вкладками и импортом из Gemini.',notes:['Сохранить Колесо сфер и волну самочувствия','Единый стиль .fr без цветных эмодзи']},
+    'Видеоблог.md':{sphere:'blog',pinned:false,updated:'26 дек · 19:20',sum:'На паузе до завершения прототипа ASTROSAND. Копим идеи коротких роликов.',notes:['Формат: короткие разборы без лишнего монтажа']},
+    'Здоровье.md':{sphere:'hlth',pinned:false,updated:'28 дек · 22:15',sum:'Сон ровный (~7.5ч), устают глаза от позднего кода.',notes:['Прогулка вечером заметно улучшает фон']},
+    'Отдых.md':{sphere:'rest',pinned:true,updated:'28 дек · 21:40',sum:'Правило недели: после 22:00 не открывать ноутбук.',notes:['Лучший сброс — прогулка вдвоём']},
+    'Спорт.md':{sphere:'sprt',pinned:false,updated:'28 дек · 09:30',sum:'Йога 5 минут держит серию без насилия.',notes:['Минимум считается успехом']},
+    'Творчество.md':{sphere:'crea',pinned:false,updated:'25 дек · 20:00',sum:'Музыка как способ переключения после кода.',notes:['Выделить 30 мин на выходных']}
+  },
+  tasks:[
+    {id:'t1',txt:'Согласовать гибридный HTML-прототип',sp:'proj',fld:'today',done:false},
+    {id:'t2',txt:'Вечерняя прогулка без ноутбука',sp:'rest',fld:'today',done:true},
+    {id:'t3',txt:'Подключить Whisper + Edge TTS на сервер',sp:'proj',fld:'later',done:false},
+    {id:'t4',txt:'Собрать 3 темы для роликов блога',sp:'blog',fld:'someday',done:false}
+  ],
+  habits:[
+    {id:'h1',txt:'Йога / медитация (5 мин)',sp:'sprt',streak:6,done:true},
+    {id:'h2',txt:'Подумать о себе без экрана',sp:'rest',streak:2,done:false},
+    {id:'h3',txt:'Короткий итог дня в чате',sp:'hlth',streak:4,done:true}
+  ],
+  digests:[
+    {id:'d1',scope:'day',date:'28 ДЕК · 23:00',text:'Плотный фокус в Проектах (ASTROSAND). Вечерняя прогулка вытянула состояние с 1 до 2. Открытый фокус: визуал 5 вкладок.',folders:['ASTROSAND.md','Отдых.md']},
+    {id:'d2',scope:'week',date:'НЕДЕЛЯ · 22–28 ДЕК',text:'Главный сдвиг недели — перешли от сухой анкеты к живому чату и памяти .md. Риск: 4 дня подряд без паузы в Проектах.',folders:['ASTROSAND.md','Здоровье.md']}
+  ]
+};
+const SHAPES={sq:'<rect x="4" y="4" width="16" height="16" rx="2"/>',ci:'<circle cx="12" cy="12" r="8"/>',hf:'<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>',tr:'<polygon points="12 4 21 19 3 19"/>',dm:'<polygon points="12 3 21 12 12 21 3 12"/>',hx:'<polygon points="12 3 20 7.5 20 16.5 12 21 4 16.5 4 7.5"/>'};
+const shapeSVG=(k,sz=12)=>`<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">${SHAPES[k]||SHAPES.ci}</svg>`;
+const NAMES={home:'ГЛАВНАЯ',tasks:'ДЕЛА',chat:'✦ ЧАТ',canvas:'ХОЛСТ',summary:'ИТОГ'};
+let toastTimer=null,lastUndo=null;
+function toast(msg,undoFn){
+  const el=$('toast');lastUndo=undoFn||null;
+  el.innerHTML=`<span>${esc(msg)}</span>`+(undoFn?`<button onclick="doUndo()">↩ ОТМЕНИТЬ</button>`:'');
+  el.classList.add('on');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('on'),undoFn?5000:2600);
+}
+function doUndo(){if(lastUndo){const fn=lastUndo;lastUndo=null;fn();$('toast').classList.remove('on');}}
+function openModal(id){$(id).classList.add('on')}
+function closeModals(){document.querySelectorAll('.modal').forEach(m=>m.classList.remove('on'))}
+function go(v){
+  S.tab=v;document.querySelectorAll('.view').forEach(el=>el.classList.toggle('on',el.id==='v-'+v));
+  document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));
+  $('subTitle').textContent=NAMES[v]||v;renderAll();window.scrollTo(0,0);
+}
+function renderAll(){if(typeof renderHome==='function')renderHome();if(typeof renderTasks==='function')renderTasks();if(typeof renderChat==='function')renderChat();if(typeof renderCanvas==='function')renderCanvas();if(typeof renderSummary==='function')renderSummary();}
+function sphereWheelSVG(){
+  const cx=120,cy=108,R=68,n=S.spheres.length,step=Math.PI*2/n,mult=S.period==='day'?.82:S.period==='q'?1.05:1;
+  let g=`<circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="#1e2427" stroke-dasharray="2 3"/><circle cx="${cx}" cy="${cy}" r="${R*.55}" fill="none" stroke="#171d20"/>`;
+  let pts=[];
+  S.spheres.forEach((sp,i)=>{
+    const a=-Math.PI/2+i*step,r=Math.min(R,Math.max(14,R*(sp.val/100)*mult));
+    const x2=cx+Math.cos(a)*R,y2=cy+Math.sin(a)*R,px=cx+Math.cos(a)*r,py=cy+Math.sin(a)*r;
+    const lx=cx+Math.cos(a)*(R+18),ly=cy+Math.sin(a)*(R+15)+3;
+    pts.push(`${px.toFixed(1)},${py.toFixed(1)}`);
+    g+=`<line x1="${cx}" y1="${cy}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#1c2225"/>`;
+    g+=`<g style="cursor:pointer" onclick="pickSphere('${sp.id}')"><circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="4.5" fill="#fff"/><text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle">${sp.name.slice(0,5)}</text></g>`;
+  });
+  return `<svg width="240" height="216" viewBox="0 0 240 216">${g}<polygon points="${pts.join(' ')}" fill="rgba(255,255,255,.1)" stroke="#fff" stroke-width="1.3"/></svg>`;
+}
+function moodWaveSVG(){
+  const vals=[1,2,2,1,3,2,S.mood],pts=vals.map((v,i)=>`${20+i*50},${54-v*14}`);
+  return `<svg width="100%" height="64" viewBox="0 0 340 64"><line x1="12" y1="54" x2="328" y2="54" stroke="#191e21"/><polyline points="${pts.join(' ')}" fill="none" stroke="#fff" stroke-width="1.6"/>${vals.map((v,i)=>`<circle cx="${20+i*50}" cy="${54-v*14}" r="${i===6?4.5:2.8}" fill="${i===6?'#fff':'#9aa1a4'}"/>`).join('')}</svg>`;
+}
+function projProg(p){
+  const n=p.stages.length;if(!n)return{d:0,n:0,pct:0};
+  const d=p.stages.filter(st=>st.tasks.length?st.tasks.every(t=>t.done):st.done).length;
+  return{d,n,pct:Math.round(d/n*100)};
+}
+function pickSphere(id){S.sphere=id;S.dirFilter='all';const fp=S.projects.find(p=>p.sphereId===id&&p.directionId);S.openProj=fp?fp.id:null;renderHome();window.scrollTo(0,0)}
+function pickDir(id){S.dirFilter=id;renderHome()}
+function toggleProj(id){S.openProj=S.openProj===id?null:id;renderHome()}
+function toggleStage(pid,sid){const p=S.projects.find(x=>x.id===pid),st=p&&p.stages.find(x=>x.id===sid);if(st&&!st.tasks.length){st.done=!st.done;renderHome();toast(st.done?'Этап закрыт':'Этап открыт')}}
+function toggleProjTask(pid,sid,tid){const p=S.projects.find(x=>x.id===pid),st=p&&p.stages.find(x=>x.id===sid),t=st&&st.tasks.find(x=>x.id===tid);if(t){t.done=!t.done;renderHome()}}
+function addStagePrompt(pid){const p=S.projects.find(x=>x.id===pid);if(!p)return;const v=prompt('Новый этап в «'+p.name+'»:');if(v&&v.trim()){p.stages.push({id:'s'+Date.now(),text:v.trim(),done:false,tasks:[]});renderHome();toast('Этап добавлен')}}
+function addProjPrompt(spId,dirId){const v=prompt(dirId?'Новый проект в направлении:':'Свободный проект:');if(!v||!v.trim())return;const np={id:'p'+Date.now(),name:v.trim(),sphereId:spId,directionId:dirId||null,brainBoardId:'proj-new',stages:[{id:'sn'+Date.now(),text:'Первый шаг',done:false,tasks:[]}]};S.projects.push(np);S.openProj=np.id;renderHome();toast('Проект добавлен')}
+function addEvent(spId){const sp=S.spheres.find(x=>x.id===spId)||S.spheres[0];sp.cnt++;sp.tod++;sp.tot++;sp.val=Math.min(100,sp.val+4);renderHome();toast(`+1 событие → ${sp.name}`)}
+function addTaskInSphere(spId){const v=prompt('Новое дело в сферу:');if(!v||!v.trim())return;S.tasks.unshift({id:'t'+Date.now(),txt:v.trim(),sp:spId,fld:'today',done:false});renderHome();if(typeof renderTasks==='function')renderTasks();toast('Дело добавлено в Сегодня')}
+function togglePin(md){S.mds[md].pinned=!S.mds[md].pinned;renderHome();toast(S.mds[md].pinned?'Заморожено PIN':'Разморожено')}
+function editSnap(md){const v=prompt('На чём остановились:',S.mds[md].sum);if(v&&v.trim()){S.mds[md].sum=v.trim();S.mds[md].updated='только что';renderHome();toast('Обновлено '+md)}}
+function renderProjCard(p){
+  const pg=projProg(p),open=S.openProj===p.id;
+  const stgHTML=open?p.stages.map(st=>{
+    const done=st.tasks.length?st.tasks.every(t=>t.done):st.done;
+    const tks=st.tasks.map(t=>`<div class="ptask ${t.done?'done':''}"><button class="chk ${t.done?'on':''}" onclick="toggleProjTask('${p.id}','${st.id}','${t.id}')"></button><span class="ptxt">${esc(t.text)}</span></div>`).join('');
+    return `<div class="stg ${done?'done':''}"><div class="stghead"><button class="stgck ${done?'on':''}" ${st.tasks.length?'disabled':`onclick="toggleStage('${p.id}','${st.id}')"`}>${done?'✓':''}</button><span class="stgname">${esc(st.text)}</span><span class="mt sm">${st.tasks.length?st.tasks.filter(t=>t.done).length+'/'+st.tasks.length:'шаг'}</span></div>${tks?`<div class="stgtasks">${tks}</div>`:''}</div>`;
+  }).join('')+`<div class="row spb" style="padding:8px 11px;border-top:1px solid var(--ln2);background:#040608"><button style="padding:4px 8px;font-size:9px" onclick="addStagePrompt('${p.id}')">+ ЭТАП</button><div class="row" style="gap:5px"><button style="padding:4px 8px;font-size:9px" onclick="go('canvas')">⬡ ДОСКА</button><button class="pri" style="padding:4px 8px;font-size:9px" onclick="S.chatCtx='${p.sphereId}';go('chat')">✦ В ЧАТ</button></div></div>`:'';
+  return `<div class="pcard ${open?'open':''}"><div class="phead" onclick="toggleProj('${p.id}')"><div class="row spb" style="flex-wrap:nowrap"><span class="row" style="gap:6px;min-width:0;flex-wrap:nowrap"><span class="lvl p">ПР</span><span class="pname" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p.name)}</span></span><span class="mt sm" style="flex:none">${pg.d}/${pg.n} · <b style="color:#fff">${pg.pct}%</b> ${open?'▾':'▸'}</span></div><div class="pbar"><i style="width:${pg.pct}%"></i></div></div>${stgHTML}</div>`;
+}
+function renderHome(){
+  const tabs=$('homeTabs'),body=$('homeBody');if(!tabs||!body)return;
+  tabs.innerHTML=`<button class="${S.sphere==='all'?'on':''}" onclick="pickSphere('all')">ВСЕ</button>`+
+    S.spheres.map(sp=>`<button class="${S.sphere===sp.id?'on':''}" onclick="pickSphere('${sp.id}')">${shapeSVG(sp.shape,10)}${sp.name}</button>`).join('');
+  if(S.sphere==='all'){
+    const mSum=S.spheres.reduce((a,x)=>a+x.cnt,0),tSum=S.spheres.reduce((a,x)=>a+x.tod,0),allSum=S.spheres.reduce((a,x)=>a+x.tot,0);
+    body.innerHTML=`
+      <div class="fr"><div class="top"><span>КОЛЕСО · ${S.period==='day'?'ДЕНЬ':S.period==='q'?'КВАРТАЛ':'МЕСЯЦ'}</span><span class="mt">все сферы</span></div>
+        <div class="wheel-wrap">${sphereWheelSVG()}</div>
+        <div class="stats"><div>За месяц<b>${mSum}</b></div><div>Сегодня<b>${tSum}</b></div><div>Всего<b>${allSum}</b></div></div>
+        <button class="addbtn" onclick="addEvent('rest')">+ СОБЫТИЕ (УЖЕ СДЕЛАЛ)</button></div>
+      <div class="fr"><div class="top"><span>ВОЛНА СОСТОЯНИЯ · 7 ДНЕЙ</span><span class="mt">${['УЖАС','СЛАБО','НОРМ','СУПЕР'][S.mood]}</span></div><div style="padding:8px 10px">${moodWaveSVG()}</div></div>
+      <div class="fr"><div class="top"><span>СФЕРЫ</span><span class="mt">${S.spheres.length} · тап открывает вкладку</span></div>
+        ${S.spheres.map(sp=>{const dc=S.directions.filter(d=>d.sphereIds.includes(sp.id)).length,pc=S.projects.filter(p=>p.sphereId===sp.id).length;return `<button class="srow" onclick="pickSphere('${sp.id}')"><div class="sline">${shapeSVG(sp.shape,13)}<span class="sname">${sp.name}</span><span class="scnt"><b>${sp.cnt}</b>за мес</span><span class="mt">›</span></div><div class="mt sm" style="margin:5px 0 0 22px">${dc} напр. · ${pc} пр. · ${esc(sp.md)}</div><div class="bar" style="margin:6px 0 0 22px"><i style="width:${sp.val}%"></i></div></button>`;}).join('')}</div>`;
+    return;
+  }
+  const sp=S.spheres.find(x=>x.id===S.sphere)||S.spheres[0],md=S.mds[sp.md];
+  const sdirs=S.directions.filter(d=>d.sphereIds.includes(sp.id));
+  const projs=S.projects.filter(p=>p.sphereId===sp.id);
+  const freeProjs=projs.filter(p=>!p.directionId);
+  const shownDirs=S.dirFilter==='all'?sdirs:sdirs.filter(d=>d.id===S.dirFilter);
+  const ts=S.tasks.filter(t=>t.sp===sp.id),hs=S.habits.filter(h=>h.sp===sp.id);
+  const sand=sdirs.length?`<div class="sandstrip">${sdirs.map((d,i)=>`<i style="flex:${d.weight||1};opacity:${1-i*.35}"></i>`).join('')}</div><div class="sandlabs">${sdirs.map((d,i)=>`<span><b style="color:#fff">▪</b> ${esc(d.name)} ${d.weight}%</span>`).join('')}</div>`:'';
+  const dirTabs=sdirs.length?`<div class="dtabs"><button class="${S.dirFilter==='all'?'on':''}" onclick="pickDir('all')">ВСЕ НАПРАВЛЕНИЯ (${sdirs.length})</button>${sdirs.map(d=>`<button class="${S.dirFilter===d.id?'on':''}" onclick="pickDir('${d.id}')">${esc(d.name).toUpperCase()} (${projs.filter(p=>p.directionId===d.id).length})</button>`).join('')}</div>`:'';
+  const dirBlocks=shownDirs.map(d=>{
+    const dprojs=projs.filter(p=>p.directionId===d.id);
+    return `<div class="dirbox"><div class="dirhead"><span class="lvl d">НАПР</span><span class="dirname">${esc(d.name)}</span><button style="padding:3px 7px;font-size:8.5px" onclick="addProjPrompt('${sp.id}','${d.id}')">+ ПРОЕКТ</button></div><div class="tree">${dprojs.length?dprojs.map(renderProjCard).join(''):`<div class="mt sm" style="padding:10px 0">Проектов пока нет</div>`}</div></div>`;
+  }).join('');
+  body.innerHTML=`
+    <div class="fr"><div class="top"><span><span class="lvl" style="margin-right:5px">СФЕРА</span>${sdirs.length} НАПР · ${projs.length} ПР</span><span class="mt">${esc(sp.md)}</span></div>
+      <div class="sphhead"><span class="shp">${shapeSVG(sp.shape,22)}</span><div class="sphname">${sp.name}</div><button class="sphedit" title="Из Gemini" onclick="openGem('${sp.md}')">↑</button><button class="sphedit" title="В чат сферы" onclick="S.chatCtx='${sp.id}';go('chat')">✦</button><button class="sphedit" title="Правка" onclick="editSnap('${sp.md}')">✎</button></div>
+      <div class="memstrip"><div class="row spb" style="margin-bottom:4px"><span class="mt sm">НА ЧЁМ ОСТАНОВИЛИСЬ · ${md.pinned?'PIN':'AUTO'}</span><button style="padding:1px 6px;font-size:8.5px" class="${md.pinned?'pri':''}" onclick="togglePin('${sp.md}')">PIN</button></div><div class="prose" style="font-size:12.5px">${esc(md.sum)}</div></div>
+      <div class="stats"><div>За месяц<b>${sp.cnt}</b></div><div>Сегодня<b>${sp.tod}</b></div><div>Всего<b>${sp.tot}</b></div></div></div>
+    <div class="fr"><div class="top"><span>НАПРАВЛЕНИЯ И ПРОЕКТЫ</span><span class="mt">дерево</span></div>
+      ${sand}${dirTabs}${dirBlocks||'<div class="fr-pad prose mt" style="font-size:12.5px">Направлений пока нет.</div>'}
+      <button class="addbtn" onclick="addProjPrompt('${sp.id}',null)">+ СВОБОДНЫЙ ПРОЕКТ В СФЕРУ</button></div>
+    ${freeProjs.length?`<div class="fr"><div class="top"><span>ПРОЕКТЫ БЕЗ НАПРАВЛЕНИЯ</span><span class="mt">${freeProjs.length}</span></div><div style="padding:2px 10px 10px">${freeProjs.map(renderProjCard).join('')}</div></div>`:''}
+    <div class="fr"><div class="top"><span>ДЕЛА И ПРИВЫЧКИ СФЕРЫ</span><span class="mt">${ts.length+hs.length}</span></div>
+      <div style="padding:8px 10px 4px">${ts.map(t=>`<div class="hrow"><button class="chk ${t.done?'on':''}" onclick="toggleTask('${t.id}')"></button><span class="prose" style="flex:1;${t.done?'text-decoration:line-through;color:#7b8386':''}">${esc(t.txt)}</span></div>`).join('')}${hs.map(h=>`<div class="hrow"><button class="chk ${h.done?'on':''}" onclick="toggleHab('${h.id}')"></button><span class="prose" style="flex:1">${esc(h.txt)}</span><span class="pill">СЕР. ${h.streak}</span></div>`).join('')}${!ts.length&&!hs.length?'<div class="prose mt" style="padding:4px 2px 8px;font-size:12px">Пока пусто.</div>':''}</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--ln2)"><button class="addbtn" style="border-top:0;border-right:1px solid var(--ln2)" onclick="addTaskInSphere('${sp.id}')">+ ДЕЛО</button><button class="addbtn" style="border-top:0" onclick="addEvent('${sp.id}')">+ СОБЫТИЕ</button></div></div>
+    <div class="fr"><details class="fold" style="padding:10px 12px"><summary><span>▸ ЗАМЕТКИ ПАМЯТИ · ${esc(sp.md)}</span><span>${md.notes.length}</span></summary><div class="prose mt" style="margin-top:8px;font-size:12.5px">${md.notes.map(n=>'• '+esc(n)).join('<br>')}</div></details></div>`;
+}
+function toggleTask(id){const t=S.tasks.find(x=>x.id===id);if(t){t.done=!t.done;renderAll();}}
+function toggleHab(id){const h=S.habits.find(x=>x.id===id);if(h){h.done=!h.done;renderAll();}}
+renderHome();
+S.msgs=[
+  {id:'m1',role:'u',meta:'ГОЛОС · 0:14 · 21:40',txt:'Весь день собирал ASTROSAND, глаза устали. Вечером прошлись с девушкой — сразу отпустило. Завтра хочу добить макет вкладок.'},
+  {id:'m2',role:'a',sp:'proj',md:'ASTROSAND.md',txt:'Четвёртый день в плотном коде без нормальной паузы. Прогулка явно вытянула фон — завтра начнём спокойно с одного экрана вкладок, без перегруза.',prop:{done:false,items:['Задача на сегодня: Добить макет вкладок (ПРОЕКТЫ)','Событие: Прогулка (+1 ОТДЫХ)']}}
+];
+function activeMdName(){const sp=S.spheres.find(x=>x.id===S.chatCtx);return sp?sp.md:''}
+function openMd(name){
+  const m=S.mds[name];if(!m)return;
+  $('mdTitle').textContent=name+(m.pinned?' · PIN':'');
+  $('mdBody').textContent=`---\nsphere: ${m.sphere}\npinned: ${m.pinned}\nupdated: ${m.updated}\n---\n\n## На чём остановились\n${m.sum}\n\n## Заметки\n`+m.notes.map(n=>'- '+n).join('\n');
+  openModal('m-md');
+}
+function speakMsg(id,btn){
+  if(!('speechSynthesis' in window))return toast('Озвучка недоступна в браузере');
+  if(speechSynthesis.speaking){speechSynthesis.cancel();btn.textContent='СЛУШАТЬ';return}
+  const m=S.msgs.find(x=>x.id===id);if(!m)return;
+  const u=new SpeechSynthesisUtterance(m.txt);u.lang='ru-RU';u.onend=()=>btn.textContent='СЛУШАТЬ';
+  btn.textContent='■ СТОП';speechSynthesis.speak(u);
+}
+function confirmMsgProp(id,ok){
+  const m=S.msgs.find(x=>x.id===id);if(!m||!m.prop)return;
+  m.prop.done=ok?'ok':'no';
+  if(ok){
+    S.tasks.unshift({id:'tc'+Date.now(),txt:'Добить макет вкладок ASTROSAND',sp:'proj',fld:'today',done:false});
+    const r=S.spheres.find(x=>x.id==='rest');if(r)r.cnt++;
+    toast('Записано в трекер (+2)');
+  } else toast('Отклонено · не записано');
+  renderChat();if(typeof renderHome==='function')renderHome();if(typeof renderTasks==='function')renderTasks();
+}
+function renderChat(){
+  const ctx=$('chatCtx'),feed=$('chatFeed'),dock=$('chatDock');if(!ctx||!feed||!dock)return;
+  dock.classList.toggle('on',S.tab==='chat');
+  const am=activeMdName();
+  ctx.innerHTML=`<button class="${S.chatCtx==='all'?'on':''}" onclick="S.chatCtx='all';renderChat()">◉ ВЕСЬ ТРЕКЕР</button>`+
+    S.spheres.map(sp=>`<button class="${S.chatCtx===sp.id?'on':''}" onclick="S.chatCtx='${sp.id}';renderChat()">${shapeSVG(sp.shape,10)}${sp.name}</button>`).join('')+
+    (am?`<button onclick="openMd('${am}')">▤ ${esc(am)}</button>`:'');
+  feed.innerHTML=S.msgs.map(m=>{
+    if(m.role==='u')return `<div class="quote"><div class="meta"><span>${esc(m.meta||'ВЫ')}</span></div><div class="prose">${esc(m.txt)}</div></div>`;
+    const sp=S.spheres.find(x=>x.id===m.sp);
+    const prop=m.prop?(m.prop.done==='ok'?`<div class="prop sm">✓ ЗАПИСАНО В «ДЕЛА» И «ОТДЫХ»</div>`:m.prop.done==='no'?`<div class="prop mt sm">ОТКЛОНЕНО</div>`:
+      `<div class="prop"><div class="row spb"><span class="mt sm">ПРЕДЛОЖЕНИЕ В ТРЕКЕР</span><span class="sm">+${m.prop.items.length}</span></div>
+       <div class="row" style="margin-top:6px"><button class="pri" style="padding:4px 9px;font-size:9.5px" onclick="confirmMsgProp('${m.id}',true)">✓ В ТРЕКЕР (+${m.prop.items.length})</button><button style="padding:4px 8px;font-size:9.5px" onclick="confirmMsgProp('${m.id}',false)">✕</button></div>
+       <details class="fold" style="margin-top:6px"><summary><span>▸ ДЕТАЛИ</span></summary><div class="prose mt" style="font-size:12px;margin-top:4px">${m.prop.items.map(i=>'• '+esc(i)).join('<br>')}</div></details></div>`):'';
+    return `<div class="fr" style="${m.kind==='digest'?'border-color:#fff':''}"><div class="top"><span class="row" style="gap:5px">${m.kind==='digest'?'<b>✦ ИТОГ ЧАТА</b>':'<b>✦ ASTROSAND</b>'}${sp?shapeSVG(sp.shape,10):''}${m.md?`<button style="padding:1px 6px;font-size:8.5px;border-radius:999px" onclick="openMd('${m.md}')">✎ ${esc(m.md)}</button>`:''}</span><button style="padding:2px 7px;font-size:8.5px;border-radius:999px" onclick="speakMsg('${m.id}',this)">СЛУШАТЬ</button></div><div class="fr-pad"><div class="prose">${esc(m.txt)}</div>${prop}</div></div>`;
+  }).join('');
+}
+function sendMsg(custom,isVoice){
+  const inp=$('chatIn'),txt=(custom||inp.value||'').trim();if(!txt)return;if(!custom)inp.value='';
+  const spId=S.chatCtx==='all'?'proj':S.chatCtx,sp=S.spheres.find(x=>x.id===spId)||S.spheres[0];
+  S.msgs.push({id:'u'+Date.now(),role:'u',meta:isVoice?`ГОЛОС · 0:0${recSec||3}`:'ТЕКСТ · СЕЙЧАС',txt});
+  renderChat();
+  setTimeout(()=>{
+    S.msgs.push({id:'a'+Date.now(),role:'a',sp:sp.id,md:sp.md,txt:`Зафиксировал в ${sp.md}. Могу сразу добавить как дело в «${sp.name}» или просто оставить в памяти.`});
+    S.mds[sp.md].updated='только что';renderChat();window.scrollTo(0,document.body.scrollHeight);
+  },260);
+}
+function makeDigestNow(){
+  const txt=`Свежий итог из ${S.msgs.length} реплик: фокус в ASTROSAND (вкладки сфер + чат), беречь сон после 22:00, открытый шаг — тест импорта из Gemini.`;
+  S.digests.unshift({id:'d'+Date.now(),scope:'day',date:'29 ДЕК · СЕЙЧАС',text:txt,folders:['ASTROSAND.md','Отдых.md']});
+  S.msgs.push({id:'dg'+Date.now(),role:'a',kind:'digest',sp:'proj',md:'ASTROSAND.md',txt});
+  renderChat();if(typeof renderSummary==='function')renderSummary();window.scrollTo(0,document.body.scrollHeight);toast('Итог добавлен в ИТОГ → ДЕНЬ');
+}
+let recTimer=null,recSec=0;
+function toggleMic(){
+  const b=$('micBtn'),inp=$('chatIn');
+  if(recTimer){clearInterval(recTimer);recTimer=null;b.classList.remove('rec');inp.placeholder='Мысль, голос или вопрос...';sendMsg('Надо завтра спокойно проверить вкладки сфер и дописать заметки из Gemini.',true);return}
+  recSec=0;b.classList.add('rec');inp.placeholder='● ЗАПИСЬ 0:00 (нажми чтобы отправить)';
+  recTimer=setInterval(()=>{recSec++;inp.placeholder=`● ЗАПИСЬ 0:0${recSec} (нажми чтобы отправить)`},1000);
+}
+renderChat();
+let gemTarget='',gemDraft=[];
+function openGem(targetMd){
+  gemTarget=targetMd||'';gemDraft=[];
+  $('gemTitle').textContent=gemTarget?`↑ GEMINI → ${gemTarget}`:'↑ ДОПИСАТЬ ИЗ GEMINI';
+  $('gemStep1').style.display='block';$('gemStep2').style.display='none';
+  openModal('m-gem');
+}
+async function gemPaste(){
+  try{const t=await navigator.clipboard.readText();if(t)$('gemIn').value=t;else toast('Буфер пуст');}
+  catch{toast('Нажми Ctrl+V в поле ниже');$('gemIn').focus();}
+}
+function gemSample(){
+  $('gemIn').value='Обсудили в Gemini:\n- Для ASTROSAND лучше сделать горизонтальные вкладки сфер над Колесом и не прятать баланс.\n- В чате добавить кнопку «Итог» и перенос контекста из Gemini.\n- По Видеоблогу: первый ролик можно снять как экран-разбор этого же прототипа.';
+}
+function gemLoadFile(inp){
+  const f=inp.files&&inp.files[0];if(!f)return;
+  const r=new FileReader();r.onload=()=>{$('gemIn').value=String(r.result||'');toast('Загружен '+f.name)};r.readAsText(f);
+}
+function gemPreview(){
+  const raw=$('gemIn').value.trim();if(!raw)return toast('Сначала вставь текст');
+  const lines=raw.split('\n').map(s=>s.replace(/^[-*•]\s*/,'').trim()).filter(s=>s.length>5);
+  const p1=lines.filter(l=>!/блог|ролик|видео/i.test(l)).slice(0,3);
+  const p2=lines.filter(l=>/блог|ролик|видео/i.test(l)).slice(0,2);
+  gemDraft=[];
+  if(gemTarget) gemDraft.push({md:gemTarget,on:true,notes:lines.slice(0,3),sum:lines[0]});
+  else{
+    if(p1.length) gemDraft.push({md:'ASTROSAND.md',on:true,notes:p1,sum:p1[0]});
+    if(p2.length) gemDraft.push({md:'Видеоблог.md',on:true,notes:p2,sum:p2[0]});
+  }
+  if(!gemDraft.length) gemDraft.push({md:'ASTROSAND.md',on:true,notes:[raw.slice(0,120)],sum:raw.slice(0,100)});
+  $('gemPatches').innerHTML=gemDraft.map((p,i)=>{
+    const m=S.mds[p.md];
+    return `<label class="fr" style="display:block;padding:10px;cursor:pointer;margin-bottom:7px"><div class="row spb" style="margin-bottom:4px"><span class="row" style="gap:6px"><input type="checkbox" ${p.on?'checked':''} onchange="gemDraft[${i}].on=this.checked"><b>${esc(p.md)}</b></span><span class="pill">${m&&m.pinned?'PIN · ЗАМЕТКИ':'ДОПИСАТЬ'}</span></div><div class="prose mt" style="font-size:12px">${p.notes.map(n=>'+ '+esc(n)).join('<br>')}</div></label>`;
+  }).join('');
+  $('gemStep1').style.display='none';$('gemStep2').style.display='block';
+}
+function gemCommit(){
+  const sel=gemDraft.filter(p=>p.on);if(!sel.length)return toast('Ничего не выбрано');
+  const sumToo=$('gemSumToo').checked,snap=JSON.parse(JSON.stringify(S.mds));
+  sel.forEach(p=>{
+    const m=S.mds[p.md];if(!m)return;
+    p.notes.forEach(n=>m.notes.push('[Gemini] '+n));
+    if(sumToo&&!m.pinned&&p.sum) m.sum+=' '+p.sum;
+    m.updated='только что · Gemini';
+  });
+  closeModals();$('gemIn').value='';renderAll();
+  toast(`Дописано в ${sel.length} .md`,()=>{S.mds=snap;renderAll();toast('Импорт отменён');});
+}
+function renderTasks(){
+  const b=$('tasksBody');if(!b)return;
+  const seg=`<div class="seg" style="margin-bottom:12px">${[['today','СЕГОДНЯ'],['fields','ВСЕ ПОЛЯ'],['habits','ПРИВЫЧКИ']].map(([k,l])=>`<button class="${S.taskSeg===k?'on':''}" onclick="S.taskSeg='${k}';renderTasks()">${l}</button>`).join('')}</div>`;
+  const row=t=>{const sp=S.spheres.find(x=>x.id===t.sp);return `<div class="hrow"><button class="chk ${t.done?'on':''}" onclick="toggleTask('${t.id}')"></button><span class="prose" style="flex:1;${t.done?'text-decoration:line-through;color:#7b8386':''}">${esc(t.txt)}</span>${sp?`<span class="pill" style="cursor:pointer" onclick="pickSphere('${sp.id}');go('home')">${sp.name}</span>`:''}</div>`;};
+  let body='';
+  if(S.taskSeg==='today'){
+    body=`<div class="fr"><div class="top"><span>СОСТОЯНИЕ ДНЯ</span><span class="mt">${['УЖАС','СЛАБО','НОРМ','СУПЕР'][S.mood]}</span></div><div class="fr-pad" style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px">${['УЖАС','СЛАБО','НОРМ','СУПЕР'].map((l,i)=>`<button class="${S.mood===i?'pri':''}" style="padding:8px 2px;font-size:9.5px" onclick="S.mood=${i};renderTasks();if(typeof renderHome==='function')renderHome()">${l}</button>`).join('')}</div></div>
+      <div class="fr"><div class="top"><span>ПРИВЫЧКИ · ГИБКИЕ ГРУППЫ</span><span class="mt">${S.habits.filter(h=>h.done).length}/${S.habits.length}</span></div><div style="padding:8px 10px 2px">${S.habits.map(h=>`<div class="hrow"><button class="chk ${h.done?'on':''}" onclick="toggleHab('${h.id}')"></button><span class="prose" style="flex:1">${esc(h.txt)}</span><span class="pill">СЕР. ${h.streak}</span></div>`).join('')}</div></div>
+      <div class="fr"><div class="top"><span>ГЛАВНЫЕ ДЕЛА ДНЯ</span><span class="mt">${S.tasks.filter(t=>t.fld==='today').length}</span></div><div style="padding:8px 10px 2px">${S.tasks.filter(t=>t.fld==='today').map(row).join('')}</div><button class="addbtn" onclick="addTaskInSphere('proj')">+ ДЕЛО В СЕГОДНЯ</button></div>`;
+  }else if(S.taskSeg==='fields'){
+    body=[['today','СЕГОДНЯ'],['later','ПОЗЖЕ'],['someday','КОГДА-НИБУДЬ']].map(([f,l])=>{const list=S.tasks.filter(t=>t.fld===f);return `<div class="fr"><div class="top"><span>${l}</span><span class="mt">${list.length}</span></div><div style="padding:8px 10px 2px">${list.map(row).join('')||'<div class="prose mt" style="padding:4px 2px 10px;font-size:12px">Пусто</div>'}</div></div>`;}).join('');
+  }else{
+    body=`<div class="fr"><div class="top"><span>СЕРИИ ПРИВЫЧЕК</span><span class="mt">${S.habits.length}</span></div><div class="fr-pad">${S.habits.map(h=>`<div style="margin-bottom:10px"><div class="row spb"><span class="prose">${esc(h.txt)}</span><span class="sm">${h.streak} ДН.</span></div><div class="bar"><i style="width:${Math.min(100,h.streak*12)}%"></i></div></div>`).join('')}</div></div>`;
+  }
+  b.innerHTML=seg+body;
+}
+function renderCanvas(){
+  const b=$('canvasBody');if(!b)return;
+  b.innerHTML=`<div class="fr"><div class="top"><span>⬡ BRAINSTORM · ПАПКИ И ДОСКИ</span><span class="mt">Excalidraw</span></div>
+    ${S.directions.map(d=>{const ps=S.projects.filter(p=>p.directionId===d.id);return `<div class="dirbox"><div class="dirhead"><span class="lvl d">ПАПКА</span><span class="dirname">${esc(d.name)}</span><span class="mt sm">${ps.length} доск.</span></div><div class="tree">${ps.length?ps.map(p=>`<div class="pcard"><div class="row spb" style="padding:9px 11px"><span class="row" style="gap:6px"><span class="lvl p">ДОСКА</span><span class="prose">${esc(p.name)}</span></span><button class="pri" style="padding:3px 8px;font-size:9px" onclick="toast('Открывается доска '+ '${esc(p.name)}')">ОТКРЫТЬ</button></div></div>`).join(''):'<div class="mt sm" style="padding:8px 0">Досок пока нет</div>'}</div></div>`;}).join('')}
+  </div>`;
+}
+function renderSummary(){
+  const b=$('sumBody');if(!b)return;
+  const seg=`<div class="seg" style="margin-bottom:12px">${[['day','ДЕНЬ'],['week','НЕДЕЛЯ'],['month','МЕСЯЦ']].map(([k,l])=>`<button class="${S.sumSeg===k?'on':''}" onclick="S.sumSeg='${k}';renderSummary()">${l}</button>`).join('')}</div>`;
+  const list=S.sumSeg==='month'
+    ?`<div class="fr"><div class="top"><span>ВЫПУСК · ДЕКАБРЬ</span><span class="mt">журнал</span></div><div class="fr-pad prose">Главная связка месяца: когда есть прогулки и сон после 22:00, проекты двигаются без рывков и выгорания на 5-й день.</div></div>`
+    :S.digests.filter(d=>d.scope===S.sumSeg).map(d=>`<div class="fr"><div class="top"><span>✦ ${esc(d.date)}</span><span class="mt">из чата</span></div><div class="fr-pad"><div class="prose" style="margin-bottom:8px">${esc(d.text)}</div><div class="row" style="gap:5px">${d.folders.map(f=>`<button class="pill" style="cursor:pointer" onclick="openMd('${f}')">${esc(f)}</button>`).join('')}</div></div></div>`).join('');
+  b.innerHTML=seg+list+`
+    <div class="fr"><div class="top"><span>КАРТА ДРАЙВЕРОВ</span><span class="mt">паттерны</span></div>
+      <div class="fr-pad prose" style="display:flex;flex-direction:column;gap:5px;font-size:13px"><div><b>✦ Зажигает:</b> запуск нового, уникальная сборка</div><div class="mt"><b>◌ Сопротивление:</b> сухие анкеты и рутина</div><div><b>↻ Переключения:</b> смена темы на 4–5 день без паузы</div></div></div>
+    <div class="fr" style="border-color:#fff"><div class="top"><span>✦ ГИПОТЕЗА</span><span class="mt">раз в 2 нед.</span></div><div class="fr-pad"><div class="prose" style="margin-bottom:9px;font-size:13px">Сильнее всего тебя заряжает новизна в начале проекта, а на рутине энергия проседает. Похоже на правду?</div><div class="row"><button class="pri" style="padding:5px 9px;font-size:9.5px" onclick="toast('Закреплено в Карте драйверов')">ДА, В ТОЧКУ</button><button style="padding:5px 9px;font-size:9.5px" onclick="toast('Уточним позже')">ПОЧТИ</button><button style="padding:5px 9px;font-size:9.5px" onclick="toast('Отброшено')">МИМО</button></div></div></div>
+    <div class="fr"><details class="fold" style="padding:10px 12px"><summary><span>▸ АРХИВ «МЫСЛИ» (ТОЛЬКО ЧТЕНИЕ)</span><span>14</span></summary><div class="prose mt" style="margin-top:7px;font-size:12px">• 12 дек — старые ручные заметки сохранены как источник контекста для ИИ и не удаляются.</div></details></div>`;
+}
+renderTasks();renderCanvas();renderSummary();
+// EXTRA_JS
+</script>
 </body>
 </html>

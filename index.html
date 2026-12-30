@@ -786,6 +786,21 @@ function pushRemoteState(){
     fetch('/api/state',{method:'PUT',headers:syncHeaders(),body:JSON.stringify({tracker:S,brainstorm:brainRaw})}).catch(()=>{});
   },450);
 }
+function mergeBrainLocal(loc,rem){
+  if(!loc||loc.v!==1||!Array.isArray(loc.boards))return {merged:rem,ahead:false};
+  const fMap=new Map(),bMap=new Map();let ahead=false;
+  (rem.folders||[]).forEach(f=>{if(f&&f.id)fMap.set(f.id,f)});
+  (loc.folders||[]).forEach(f=>{if(f&&f.id&&!fMap.has(f.id)){fMap.set(f.id,f);ahead=true}});
+  (rem.boards||[]).forEach(b=>{if(b&&b.id)bMap.set(b.id,b)});
+  (loc.boards||[]).forEach(b=>{
+    if(!b||!b.id)return;
+    const old=bMap.get(b.id);
+    if(!old){bMap.set(b.id,b);ahead=true;return}
+    const tl=Date.parse(b.updatedAt||'')||0,tr=Date.parse(old.updatedAt||'')||0;
+    if(tl>tr||(tl===tr&&b.scene&&!old.scene)){bMap.set(b.id,b);ahead=true}
+  });
+  return {merged:{v:1,folders:[...fMap.values()],boards:[...bMap.values()]},ahead};
+}
 async function pullRemoteState(silent){
   if(TEST_MODE||syncBusy)return false;
   syncBusy=true;
@@ -797,7 +812,11 @@ async function pullRemoteState(silent){
     if(data&&data.tracker&&Array.isArray(data.tracker.spheres)){
       try{localStorage.setItem(KEY,JSON.stringify(data.tracker))}catch(e){}
       if(data.brainstorm&&data.brainstorm.v===1&&Array.isArray(data.brainstorm.boards)){
-        try{localStorage.setItem(BRAIN_KEY,JSON.stringify(data.brainstorm))}catch(e){}
+        let locB=null;
+        try{const lr=localStorage.getItem(BRAIN_KEY);if(lr)locB=JSON.parse(lr)}catch(e){}
+        const {merged,ahead}=mergeBrainLocal(locB,data.brainstorm);
+        try{localStorage.setItem(BRAIN_KEY,JSON.stringify(merged))}catch(e){}
+        if(ahead)setTimeout(()=>pushRemoteState(),100);
       }
       if(syncFromStorage())refresh();
       if(!silent)toast('Синхронизировано с сервером');

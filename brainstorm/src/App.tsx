@@ -1155,6 +1155,13 @@ export default function App() {
   const bump = () => setRev((r) => r + 1);
   void rev;
 
+  useEffect(() => {
+    storage.syncFromServer(bump);
+    const onVis = () => { if (!document.hidden) storage.syncFromServer(bump); };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, []);
+
   const showToast = (t: string) => {
     setToastMsg(t);
     if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
@@ -1184,7 +1191,7 @@ export default function App() {
         <BoardCanvas
           key={screen.boardId}
           boardId={screen.boardId}
-          onBack={(folderId) => setScreen({ name: 'boards', folderId })}
+          onBack={(folderId) => { storage.flushRemote(); setScreen({ name: 'boards', folderId }); }}
           showToast={showToast}
         />
       )}

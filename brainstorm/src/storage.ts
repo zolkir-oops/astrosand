@@ -38,6 +38,7 @@ export const TEST_MODE =
   typeof window !== 'undefined' &&
   new URLSearchParams(window.location.search).get('test') === '1';
 const KEY = TEST_MODE ? 'brainstorm-v1-test' : 'brainstorm-v1';
+const SYNC_TOK_KEY = 'astrosand-sync-token';
 const INBOX_FOLDER_ID = 'inbox-folder';
 const INBOX_BOARD_ID = 'inbox-board';
 
@@ -45,6 +46,109 @@ const uid = () =>
   Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
 
 let db: DB | null = null;
+let syncTimer: number | null = null;
+let syncBusy = false;
+const deletedFolders = new Set<string>();
+const deletedBoards = new Set<string>();
+
+function syncHeaders(): Record<string, string> {
+  const h: Record<string, string> = { 'Content-Type': 'application/json' };
+  try {
+    const tk = localStorage.getItem(SYNC_TOK_KEY) || '';
+    if (tk) h['Authorization'] = 'Bearer ' + tk;
+  } catch { /* ignore */ }
+  return h;
+}
+
+function mergeDB(local: DB, remote: DB): { merged: DB; localAhead: boolean } {
+  const fMap = new Map<string, Folder>();
+  const bMap = new Map<string, Board>();
+  let localAhead = false;
+
+  for (const f of remote.folders || []) if (f && f.id && !deletedFolders.has(f.id)) fMap.set(f.id, f);
+  for (const f of local.folders || []) {
+    if (!f || !f.id || deletedFolders.has(f.id)) continue;
+    if (!fMap.has(f.id)) { fMap.set(f.id, f); localAhead = true; }
+  }
+  for (const b of remote.boards || []) if (b && b.id && !deletedBoards.has(b.id)) bMap.set(b.id, b);
+  for (const b of local.boards || []) {
+    if (!b || !b.id || deletedBoards.has(b.id)) continue;
+    const old = bMap.get(b.id);
+    if (!old) { bMap.set(b.id, b); localAhead = true; continue; }
+    const tLoc = Date.parse(b.updatedAt || '') || 0;
+    const tRem = Date.parse(old.updatedAt || '') || 0;
+    if (tLoc > tRem || (tLoc === tRem && b.scene && !old.scene)) {
+      bMap.set(b.id, b);
+      localAhead = true;
+    }
+  }
+  if (deletedBoards.size || deletedFolders.size) localAhead = true;
+  const merged: DB = { v: 1, folders: [...fMap.values()], boards: [...bMap.values()] };
+  ensureInbox(merged);
+  return { merged, localAhead };
+}
+
+function writeLocalOnly() {
+  if (!db) return;
+  try {
+    localStorage.setItem(KEY, JSON.stringify(db));
+  } catch {
+    /* переполнение localStorage — данные всё равно уйдут на сервер из памяти */
+  }
+}
+
+export function flushRemote() {
+  if (TEST_MODE || !db || typeof window === 'undefined') return;
+  if (syncTimer !== null) { window.clearTimeout(syncTimer); syncTimer = null; }
+  const payload = JSON.stringify({
+    ...db,
+    _deletedFolders: [...deletedFolders],
+    _deletedBoards: [...deletedBoards],
+  });
+  const keepalive = payload.length < 60_000;
+  fetch('/api/brainstorm', { method: 'PUT', headers: syncHeaders(), body: payload, keepalive })
+    .then((res) => {
+      if (res.ok) { deletedFolders.clear(); deletedBoards.clear(); }
+    })
+    .catch(() => { /* сервер недоступен — остаётся локально */ });
+}
+
+function scheduleRemotePush() {
+  if (TEST_MODE || typeof window === 'undefined') return;
+  if (syncTimer !== null) window.clearTimeout(syncTimer);
+  syncTimer = window.setTimeout(() => flushRemote(), 500);
+}
+
+export async function syncFromServer(onUpdate?: () => void): Promise<boolean> {
+  if (TEST_MODE || syncBusy || typeof window === 'undefined') return false;
+  syncBusy = true;
+  try {
+    const res = await fetch('/api/brainstorm', { headers: syncHeaders(), cache: 'no-store' });
+    if (!res.ok) return false;
+    const data = await res.json();
+    const remote = data?.brainstorm as DB | null;
+    const local = load();
+    if (remote && remote.v === 1 && Array.isArray(remote.boards) && Array.isArray(remote.folders)) {
+      const { merged, localAhead } = mergeDB(local, remote);
+      db = merged;
+      writeLocalOnly();
+      onUpdate?.();
+      if (localAhead) flushRemote();
+      return true;
+    } else if (local.boards.length > 1 || local.folders.length > 1) {
+      flushRemote();
+    }
+  } catch { /* offline */ }
+  finally { syncBusy = false; }
+  return false;
+}
+
+if (typeof window !== 'undefined' && !TEST_MODE) {
+  window.addEventListener('pagehide', () => flushRemote());
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) flushRemote();
+  });
+}
 
 function load(): DB {
   if (db) return db;
@@ -92,11 +196,8 @@ function ensureInbox(data: DB) {
 
 function persist() {
   if (!db) return;
-  try {
-    localStorage.setItem(KEY, JSON.stringify(db));
-  } catch {
-    /* переполнение localStorage — позже уйдёт на сервер */
-  }
+  writeLocalOnly();
+  scheduleRemotePush();
 }
 
 export const INBOX = { folderId: INBOX_FOLDER_ID, boardId: INBOX_BOARD_ID };
@@ -138,6 +239,7 @@ export function deleteFolder(folderId: string) {
     if (b.folderId === folderId) b.folderId = INBOX_FOLDER_ID;
   });
   data.folders = data.folders.filter((f) => f.id !== folderId);
+  deletedFolders.add(folderId);
   persist();
 }
 
@@ -179,6 +281,7 @@ export function renameBoard(boardId: string, name: string) {
   const board = load().boards.find((b) => b.id === boardId);
   if (!board) return;
   board.name = name.trim() || board.name;
+  board.updatedAt = new Date().toISOString();
   persist();
 }
 
@@ -186,6 +289,7 @@ export function moveBoard(boardId: string, folderId: string) {
   const board = load().boards.find((b) => b.id === boardId);
   if (!board) return;
   board.folderId = folderId;
+  board.updatedAt = new Date().toISOString();
   persist();
 }
 
@@ -193,12 +297,14 @@ export function setBoardArchived(boardId: string, archived: boolean) {
   const board = load().boards.find((b) => b.id === boardId);
   if (!board) return;
   board.archivedAt = archived ? new Date().toISOString() : null;
+  board.updatedAt = new Date().toISOString();
   persist();
 }
 
 export function deleteBoard(boardId: string) {
   const data = load();
   data.boards = data.boards.filter((b) => b.id !== boardId);
+  deletedBoards.add(boardId);
   persist();
 }
 
