@@ -16,6 +16,13 @@ function safeName(raw) {
   return (s || 'inbox').slice(0, 80);
 }
 
+function safeMdFilename(raw) {
+  const base = path.basename(String(raw || '').trim());
+  if (!base || base === '.' || base === '..' || !base.toLowerCase().endsWith('.md')) return null;
+  if (/[<>:"/\\|?*\x00-\x1f]/.test(base)) return null;
+  return base.slice(0, 120);
+}
+
 function parseFrontmatter(raw) {
   const m = String(raw || '').match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
   if (!m) return { meta: {}, body: String(raw || '').trim() };
@@ -307,5 +314,71 @@ export function createMemory(dataDir, todayFn = () => new Date().toISOString().s
     return blocks.join('\n\n');
   }
 
-  return { memDir, foldersDir, archiveDir, readFolder, writeFolder, listFolders, getFoldersDigest, appendChat, getRecentChat, appendSignal, readArchive, lookupArchive, getRelevantFolderNotes };
+  function listArchiveNames() {
+    ensureDir(archiveDir);
+    return fs.readdirSync(archiveDir)
+      .filter((f) => f.toLowerCase().endsWith('.md'))
+      .sort();
+  }
+
+  function exportBundle() {
+    ensureDir(foldersDir);
+    ensureDir(archiveDir);
+    const folders = fs.readdirSync(foldersDir)
+      .filter((f) => f.toLowerCase().endsWith('.md'))
+      .sort()
+      .map((name) => ({ name, content: fs.readFileSync(path.join(foldersDir, name), 'utf8') }));
+    const archive = listArchiveNames()
+      .map((name) => ({ name, content: fs.readFileSync(path.join(archiveDir, name), 'utf8') }));
+    return { folders, archive };
+  }
+
+  function writeMdFiles(dir, items, replace) {
+    ensureDir(dir);
+    const written = new Set();
+    let count = 0;
+    for (const item of items) {
+      if (!item || typeof item !== 'object') continue;
+      const name = safeMdFilename(item.name);
+      if (!name || typeof item.content !== 'string') continue;
+      const file = path.join(dir, name);
+      const tmp = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 6)}.tmp`;
+      fs.writeFileSync(tmp, item.content, 'utf8');
+      fs.renameSync(tmp, file);
+      written.add(name);
+      count++;
+    }
+    if (replace === true) {
+      for (const existing of fs.readdirSync(dir)) {
+        if (!existing.toLowerCase().endsWith('.md')) continue;
+        if (!written.has(existing)) {
+          fs.unlinkSync(path.join(dir, existing));
+        }
+      }
+    }
+    return count;
+  }
+
+  function importBundle({ folders, archive, replaceFolders, replaceArchive, pruneArchive } = {}) {
+    const foldersWritten = Array.isArray(folders) ? writeMdFiles(foldersDir, folders, replaceFolders) : 0;
+    const archiveWritten = Array.isArray(archive) ? writeMdFiles(archiveDir, archive, replaceArchive) : 0;
+    if (Array.isArray(pruneArchive)) {
+      ensureDir(archiveDir);
+      const allowed = new Set(pruneArchive.map((n) => safeMdFilename(n)).filter(Boolean));
+      for (const existing of fs.readdirSync(archiveDir)) {
+        if (!existing.toLowerCase().endsWith('.md')) continue;
+        if (!allowed.has(existing)) {
+          fs.unlinkSync(path.join(archiveDir, existing));
+        }
+      }
+    }
+    return {
+      foldersWritten,
+      archiveWritten,
+      foldersTotal: listFolders().length,
+      archiveTotal: listArchiveNames().length,
+    };
+  }
+
+  return { memDir, foldersDir, archiveDir, readFolder, writeFolder, listFolders, listArchiveNames, exportBundle, importBundle, getFoldersDigest, appendChat, getRecentChat, appendSignal, readArchive, lookupArchive, getRelevantFolderNotes };
 }

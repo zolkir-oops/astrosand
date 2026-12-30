@@ -1731,7 +1731,33 @@ const server = http.createServer(async (req, res) => {
       }
       if (urlPath === '/api/memory' && req.method === 'GET') {
         const folders = memory.listFolders().map((f) => ({ slug: f.slug, ...f.meta, summary: f.summary, notes: f.notes }));
-        return sendJson(res, 200, { ok: true, folders });
+        return sendJson(res, 200, {
+          ok: true,
+          companionModel: COMPANION_MODEL,
+          fastModel: FAST_MODEL,
+          archiveCount: memory.listArchiveNames().length,
+          folders,
+        });
+      }
+      if (urlPath === '/api/memory/bundle' && req.method === 'GET') {
+        return sendJson(res, 200, { ok: true, ...memory.exportBundle() });
+      }
+      if (urlPath === '/api/memory/bundle' && req.method === 'PUT') {
+        const body = JSON.parse((await readBody(req, 30_000_000)) || '{}');
+        if (!body || typeof body !== 'object') {
+          return sendJson(res, 400, { ok: false, error: 'invalid bundle' });
+        }
+        if (body.folders !== undefined && !Array.isArray(body.folders)) {
+          return sendJson(res, 400, { ok: false, error: 'folders must be array' });
+        }
+        if (body.archive !== undefined && !Array.isArray(body.archive)) {
+          return sendJson(res, 400, { ok: false, error: 'archive must be array' });
+        }
+        if (body.pruneArchive !== undefined && !Array.isArray(body.pruneArchive)) {
+          return sendJson(res, 400, { ok: false, error: 'pruneArchive must be array' });
+        }
+        const stats = memory.importBundle(body);
+        return sendJson(res, 200, { ok: true, ...stats });
       }
       if (urlPath === '/api/import' && req.method === 'POST') {
         const body = JSON.parse((await readBody(req)) || '{}');
