@@ -97,26 +97,97 @@ function writeLocalOnly() {
   }
 }
 
-export function flushRemote() {
-  if (TEST_MODE || !db || typeof window === 'undefined') return;
+export type SyncEvent = { ok: boolean; status?: number; uploaded?: boolean };
+let syncListener: ((ev: SyncEvent) => void) | null = null;
+export function setSyncListener(fn: ((ev: SyncEvent) => void) | null) {
+  syncListener = fn;
+}
+
+async function putBrainstorm(bodyObj: Record<string, unknown>, allowKeepalive: boolean): Promise<{ ok: boolean; status: number }> {
+  const payload = JSON.stringify(bodyObj);
+  const keepalive = allowKeepalive && payload.length < 60_000;
+  try {
+    const res = await fetch('/api/brainstorm', { method: 'PUT', headers: syncHeaders(), body: payload, keepalive });
+    return { ok: res.ok, status: res.status };
+  } catch {
+    return { ok: false, status: 0 };
+  }
+}
+
+export async function flushRemote(notifyUploaded = false): Promise<boolean> {
+  if (TEST_MODE || !db || typeof window === 'undefined') return false;
   if (syncTimer !== null) { window.clearTimeout(syncTimer); syncTimer = null; }
-  const payload = JSON.stringify({
-    ...db,
-    _deletedFolders: [...deletedFolders],
-    _deletedBoards: [...deletedBoards],
-  });
-  const keepalive = payload.length < 60_000;
-  fetch('/api/brainstorm', { method: 'PUT', headers: syncHeaders(), body: payload, keepalive })
-    .then((res) => {
-      if (res.ok) { deletedFolders.clear(); deletedBoards.clear(); }
-    })
-    .catch(() => { /* сервер недоступен — остаётся локально */ });
+  const snapshot = db;
+  const delF = [...deletedFolders];
+  const delB = [...deletedBoards];
+  const fullBody = {
+    ...snapshot,
+    _deletedFolders: delF,
+    _deletedBoards: delB,
+  };
+  const fullPayload = JSON.stringify(fullBody);
+
+  if (fullPayload.length <= 700_000) {
+    const single = await putBrainstorm(fullBody, true);
+    if (single.ok) {
+      delF.forEach((id) => deletedFolders.delete(id));
+      delB.forEach((id) => deletedBoards.delete(id));
+      syncListener?.({ ok: true, uploaded: notifyUploaded });
+      return true;
+    }
+    if (single.status === 401 || snapshot.boards.length <= 1) {
+      syncListener?.({ ok: false, status: single.status });
+      return false;
+    }
+    /* Если прокси отбил (например 413) или сетевой сбой при нескольких досках — пробуем поштучно */
+  }
+
+  let allOk = true;
+  let firstErrStatus = 0;
+
+  if (delF.length || delB.length || snapshot.boards.length === 0) {
+    const head = await putBrainstorm({
+      v: 1,
+      folders: snapshot.folders,
+      boards: [],
+      _deletedFolders: delF,
+      _deletedBoards: delB,
+    }, false);
+    if (!head.ok) {
+      allOk = false;
+      firstErrStatus = head.status;
+    }
+  }
+
+  if (allOk || firstErrStatus !== 401) {
+    for (const board of snapshot.boards) {
+      const r = await putBrainstorm({
+        v: 1,
+        folders: snapshot.folders,
+        boards: [board],
+      }, false);
+      if (!r.ok) {
+        allOk = false;
+        if (!firstErrStatus) firstErrStatus = r.status;
+        if (r.status === 401) break;
+      }
+    }
+  }
+
+  if (allOk) {
+    delF.forEach((id) => deletedFolders.delete(id));
+    delB.forEach((id) => deletedBoards.delete(id));
+    syncListener?.({ ok: true, uploaded: notifyUploaded });
+    return true;
+  }
+  syncListener?.({ ok: false, status: firstErrStatus });
+  return false;
 }
 
 function scheduleRemotePush() {
   if (TEST_MODE || typeof window === 'undefined') return;
   if (syncTimer !== null) window.clearTimeout(syncTimer);
-  syncTimer = window.setTimeout(() => flushRemote(), 500);
+  syncTimer = window.setTimeout(() => { void flushRemote(false); }, 500);
 }
 
 export async function syncFromServer(onUpdate?: () => void): Promise<boolean> {
@@ -124,7 +195,10 @@ export async function syncFromServer(onUpdate?: () => void): Promise<boolean> {
   syncBusy = true;
   try {
     const res = await fetch('/api/brainstorm', { headers: syncHeaders(), cache: 'no-store' });
-    if (!res.ok) return false;
+    if (!res.ok) {
+      syncListener?.({ ok: false, status: res.status });
+      return false;
+    }
     const data = await res.json();
     const remote = data?.brainstorm as DB | null;
     const local = load();
@@ -133,10 +207,10 @@ export async function syncFromServer(onUpdate?: () => void): Promise<boolean> {
       db = merged;
       writeLocalOnly();
       onUpdate?.();
-      if (localAhead) flushRemote();
+      if (localAhead) await flushRemote(true);
       return true;
     } else if (local.boards.length > 1 || local.folders.length > 1) {
-      flushRemote();
+      await flushRemote(true);
     }
   } catch { /* offline */ }
   finally { syncBusy = false; }

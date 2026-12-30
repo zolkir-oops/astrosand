@@ -811,10 +811,12 @@ async function pullRemoteState(silent){
     syncReady=true;
     if(data&&data.tracker&&Array.isArray(data.tracker.spheres)){
       try{localStorage.setItem(KEY,JSON.stringify(data.tracker))}catch(e){}
-      if(data.brainstorm&&data.brainstorm.v===1&&Array.isArray(data.brainstorm.boards)){
-        let locB=null;
-        try{const lr=localStorage.getItem(BRAIN_KEY);if(lr)locB=JSON.parse(lr)}catch(e){}
-        const {merged,ahead}=mergeBrainLocal(locB,data.brainstorm);
+      let locB=null;
+      try{const lr=localStorage.getItem(BRAIN_KEY);if(lr)locB=JSON.parse(lr)}catch(e){}
+      const hasRemB=data.brainstorm&&data.brainstorm.v===1&&Array.isArray(data.brainstorm.boards);
+      if(hasRemB||(locB&&locB.v===1&&Array.isArray(locB.boards)&&locB.boards.length)){
+        const remB=hasRemB?data.brainstorm:{v:1,folders:[],boards:[]};
+        const {merged,ahead}=mergeBrainLocal(locB,remB);
         try{localStorage.setItem(BRAIN_KEY,JSON.stringify(merged))}catch(e){}
         if(ahead)setTimeout(()=>pushRemoteState(),100);
       }

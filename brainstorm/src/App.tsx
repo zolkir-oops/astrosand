@@ -1156,10 +1156,17 @@ export default function App() {
   void rev;
 
   useEffect(() => {
+    storage.setSyncListener((ev) => {
+      if (!ev.ok) showToast(ev.status === 401 ? 'Синк: нужен API_TOKEN в настройках' : 'Ошибка синка (' + (ev.status || 'сеть') + ')');
+      else if (ev.uploaded) showToast('Доски синхронизированы');
+    });
     storage.syncFromServer(bump);
     const onVis = () => { if (!document.hidden) storage.syncFromServer(bump); };
     document.addEventListener('visibilitychange', onVis);
-    return () => document.removeEventListener('visibilitychange', onVis);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      storage.setSyncListener(null);
+    };
   }, []);
 
   const showToast = (t: string) => {
