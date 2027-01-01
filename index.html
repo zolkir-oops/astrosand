@@ -669,9 +669,9 @@ nav button.tour-hi::before{content:"";position:absolute;inset:8px 6px;border-rad
 /* ---------- агент / чат (полноэкранный мессенджер) ---------- */
 body.in-chat{overflow:hidden;height:100vh;height:100dvh}
 body.in-chat #app{padding:0;height:100vh;height:100dvh;overflow:hidden;display:flex;flex-direction:column}
-body.in-chat #screen{height:100%;display:flex;flex-direction:column;min-height:0}
-.chat-shell{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;padding-top:var(--st);padding-bottom:calc(72px + var(--sb));background:rgba(3,5,6,.55)}
-.chat-hd{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-bottom:1px solid var(--ln2);background:rgba(5,7,8,.92);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+body.in-chat #screen{height:100%;width:100%;min-width:0;max-width:100%;display:flex;flex-direction:column;min-height:0}
+.chat-shell{flex:1 1 auto;width:100%;min-width:0;max-width:100%;min-height:0;display:flex;flex-direction:column;padding-top:var(--st);padding-bottom:calc(72px + var(--sb));background:rgba(3,5,6,.55)}
+.chat-hd{flex:none;width:100%;min-width:0;max-width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-bottom:1px solid var(--ln2);background:rgba(5,7,8,.92);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 .chat-hd .ch-id{display:flex;align-items:center;gap:9px;min-width:0}
 .chat-hd .ch-meta{min-width:0}
 .chat-hd .ch-meta b{display:block;font-family:"Chakra Petch",sans-serif;font-weight:600;font-size:13.5px;letter-spacing:.12em;color:#fff;line-height:1.1}
@@ -719,8 +719,8 @@ body.in-chat #screen{height:100%;display:flex;flex-direction:column;min-height:0
 .cprop .cp-btns{display:flex;gap:8px}
 .cprop .cp-btns button{flex:1;border-radius:10px;padding:9px 10px;font-family:"Share Tech Mono",monospace;font-size:10px;letter-spacing:.08em;text-transform:uppercase;cursor:pointer;border:1px solid var(--ln);background:transparent;color:var(--tx)}
 .cprop .cp-btns button.pri{background:var(--tx);color:#000;border-color:var(--tx);font-weight:700}
-.chat-bar{flex:none;display:flex;gap:7px;align-items:flex-end;padding:8px 10px 10px;border-top:1px solid var(--ln2);background:rgba(5,7,8,.94);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
-.chat-bar textarea{flex:1;resize:none;min-height:40px;max-height:110px;background:#111518;border:1px solid #2b3236;border-radius:20px;color:#fff;padding:9px 14px;font-family:var(--text);font-size:15px;line-height:1.35;text-transform:none;letter-spacing:0;overflow-y:auto}
+.chat-bar{flex:none;width:100%;min-width:0;max-width:100%;display:flex;gap:7px;align-items:flex-end;padding:8px 10px 10px;border-top:1px solid var(--ln2);background:rgba(5,7,8,.94);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.chat-bar textarea{flex:1;min-width:0;resize:none;min-height:40px;max-height:110px;background:#111518;border:1px solid #2b3236;border-radius:20px;color:#fff;padding:9px 14px;font-family:var(--text);font-size:15px;line-height:1.35;text-transform:none;letter-spacing:0;overflow-y:auto}
 .chat-bar textarea::placeholder{color:#6d7579}
 .chat-bar button.mic,.chat-bar button.send{height:40px;width:40px;min-width:40px;flex:none;border-radius:999px;padding:0;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
 .chat-bar button.mic{background:#111518;border:1px solid #2e3437;color:#f4f4f4}
@@ -2250,6 +2250,27 @@ function stickerModal(id){
     close();
     textModal('ТЕКСТ СТИКЕРА',st.text,v=>{st.text=v;save();refresh()},140);
   };
+  sheet.querySelector('#stArch').onclick=()=>{close();archiveStickerModal(st)};
+}
+
+function spherePickSheet(title,onPick){
+  const spheres=activeSpheres();
+  const {sheet,close}=openModal(
+    '<h3>'+esc(title)+'</h3><label>Выбери сферу</label>'+
+    '<div class="sphchips" id="spPick">'+spheres.map(s=>'<button data-sp="'+s.id+'">'+shapeSVG(s.shape,12)+'<span>'+esc(s.name)+'</span></button>').join('')+'</div>'+
+    '<button class="full" id="spPickCancel" style="margin-top:14px">Отмена</button>'
+  );
+  sheet.querySelector('#spPick').addEventListener('click',ev=>{
+    const b=ev.target.closest('[data-sp]');if(!b)return;
+    close();onPick(b.dataset.sp);
+  });
+  sheet.querySelector('#spPickCancel').onclick=close;
+}
+
+function archiveStickerModal(st){
+  const {sheet,close}=openModal(
+    '<h3>В АРХИВ</h3><p class="note">'+esc(st.text)+'</p>'+
+    '<label>Папка архива</label>'+
     '<div class="sphchips" id="asFolders"><button data-af="" class="'+(st.archFolderId?'':'on')+'">без папки</button>'+
       S.archFolders.map(f=>'<button data-af="'+f.id+'" class="'+(st.archFolderId===f.id?'on':'')+'">'+esc(f.name)+'</button>').join('')+
     '</div>'+

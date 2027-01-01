@@ -55,6 +55,7 @@ const TTS_VOICE = (process.env.TTS_VOICE || 'ash').trim();
 const DISABLE_TG_BOT = String(process.env.DISABLE_TG_BOT || '').trim() === '1';
 const TELEGRAM_BOT_TOKEN = DISABLE_TG_BOT ? '' : (process.env.TELEGRAM_BOT_TOKEN || '').trim();
 const TELEGRAM_PROXY = (process.env.TELEGRAM_PROXY || process.env.PROXY_URL || '').trim();
+const AI_PROXY = (process.env.AI_PROXY || process.env.PROXY_URL || '').trim();
 const BOT_PASSWORD = (process.env.BOT_PASSWORD || '').trim();
 const DEMO_PASSWORD = (process.env.DEMO_PASSWORD ?? '0101').trim();
 const PUBLIC_URL = (process.env.PUBLIC_URL || '').trim().replace(/\/+$/, '');
@@ -245,7 +246,125 @@ function verifyApiAuth(req) {
   return candidate && safeEq(candidate, API_TOKEN);
 }
 
-/* ---------------- NanoGPT клиент ---------------- */
+/* ---------------- HTTP CONNECT прокси + NanoGPT клиент ---------------- */
+function httpsViaHttpProxy(proxyUrlStr, targetUrlStr, method, extraHeaders, bodyBuf, timeoutMs = 45000) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (fn, val) => {
+      if (settled) return;
+      settled = true;
+      fn(val);
+    };
+    const p = new URL(proxyUrlStr);
+    const t = new URL(targetUrlStr);
+    const targetPort = Number(t.port || 443);
+    const authority = `${t.hostname}:${targetPort}`;
+    const headers = { Host: authority };
+    if (p.username || p.password) {
+      const auth = Buffer.from(`${decodeURIComponent(p.username)}:${decodeURIComponent(p.password)}`).toString('base64');
+      headers['Proxy-Authorization'] = `Basic ${auth}`;
+    }
+    const connectTimeout = Math.min(15000, timeoutMs);
+    const connectReq = http.request({
+      host: p.hostname,
+      port: Number(p.port || 80),
+      method: 'CONNECT',
+      path: authority,
+      headers,
+      timeout: connectTimeout,
+    });
+    connectReq.on('connect', (res, socket) => {
+      if (res.statusCode !== 200) {
+        socket.destroy();
+        return finish(reject, new Error(`Proxy CONNECT failed: HTTP ${res.statusCode}`));
+      }
+      const tlsSocket = tls.connect({ socket, servername: t.hostname });
+      tlsSocket.on('error', (err) => {
+        socket.destroy();
+        finish(reject, err);
+      });
+      const reqHeaders = Object.assign({}, extraHeaders || {});
+      if (bodyBuf && bodyBuf.length !== undefined) reqHeaders['Content-Length'] = String(bodyBuf.length);
+      const req = https.request({
+        hostname: t.hostname,
+        port: targetPort,
+        path: `${t.pathname}${t.search}`,
+        method,
+        createConnection: () => tlsSocket,
+        headers: reqHeaders,
+        timeout: timeoutMs,
+      }, (resp) => {
+        const chunks = [];
+        resp.on('data', (c) => chunks.push(c));
+        resp.on('end', () => {
+          tlsSocket.destroy();
+          finish(resolve, {
+            status: resp.statusCode || 0,
+            headers: resp.headers,
+            body: Buffer.concat(chunks),
+          });
+        });
+      });
+      req.on('timeout', () => {
+        req.destroy(new Error('Proxy request timeout'));
+      });
+      req.on('error', (err) => {
+        tlsSocket.destroy();
+        socket.destroy();
+        finish(reject, err);
+      });
+      if (bodyBuf) req.end(bodyBuf);
+      else req.end();
+    });
+    connectReq.on('timeout', () => {
+      connectReq.destroy(new Error('Proxy CONNECT timeout'));
+    });
+    connectReq.on('error', (err) => finish(reject, err));
+    connectReq.end();
+  });
+}
+
+async function nanoRequest(endpointPath, { method = 'POST', headers = {}, bodyBuf, timeoutMs = 35000, timeoutLabel = 'NanoGPT timeout' } = {}) {
+  const url = `${NANOGPT_BASE_URL}${endpointPath}`;
+  const reqHeaders = Object.assign({}, headers, { Authorization: `Bearer ${NANOGPT_API_KEY}` });
+  if (Buffer.isBuffer(bodyBuf)) reqHeaders['Content-Length'] = String(bodyBuf.length);
+
+  if (AI_PROXY && url.startsWith('https://')) {
+    try {
+      const r = await httpsViaHttpProxy(AI_PROXY, url, method, reqHeaders, bodyBuf, timeoutMs);
+      return { ok: r.status >= 200 && r.status < 300, status: r.status, body: r.body };
+    } catch (e) {
+      if (/Proxy CONNECT|ECONNREFUSED|ENOTFOUND|EHOSTUNREACH/i.test(String(e?.message || ''))) {
+        console.warn(`[ai] proxy unavailable (${e.message}), falling back to direct`);
+      } else if (/Proxy request timeout/i.test(String(e?.message || ''))) {
+        throw new Error(timeoutLabel);
+      } else {
+        throw e;
+      }
+    }
+  }
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(new Error(timeoutLabel)), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      method,
+      headers: reqHeaders,
+      body: bodyBuf,
+      signal: ctrl.signal,
+    });
+    const body = Buffer.from(await res.arrayBuffer());
+    return { ok: res.ok, status: res.status, body };
+  } catch (e) {
+    if (e?.name === 'AbortError' || /timeout/i.test(String(e?.message || ''))) {
+      throw new Error(timeoutLabel);
+    }
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function callNanoGPT({ model, system, user, messages, temperature = 0.3, maxTokens = 900, timeoutMs = 35000 }) {
   if (!NANOGPT_API_KEY) throw new Error('NANOGPT_API_KEY is not configured');
   const msgList = Array.isArray(messages) && messages.length
@@ -254,29 +373,24 @@ async function callNanoGPT({ model, system, user, messages, temperature = 0.3, m
         { role: 'system', content: system },
         { role: 'user', content: user },
       ];
-  const payload = JSON.stringify({
+  const bodyBuf = Buffer.from(JSON.stringify({
     model,
     temperature,
     max_tokens: maxTokens,
     messages: msgList,
-  });
+  }), 'utf8');
   let lastErr;
   for (let attempt = 0; attempt < 2; attempt++) {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(new Error('NanoGPT timeout')), timeoutMs);
     try {
-      const res = await fetch(`${NANOGPT_BASE_URL}/chat/completions`, {
+      const res = await nanoRequest('/chat/completions', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${NANOGPT_API_KEY}`,
-        },
-        body: payload,
-        signal: ctrl.signal,
+        headers: { 'Content-Type': 'application/json' },
+        bodyBuf,
+        timeoutMs,
+        timeoutLabel: 'NanoGPT timeout',
       });
-      clearTimeout(timer);
       if (!res.ok) {
-        const errText = await res.text().catch(() => '');
+        const errText = res.body.toString('utf8');
         const err = new Error(`NanoGPT ${res.status}: ${errText.slice(0, 300)}`);
         if ((res.status === 429 || res.status >= 500) && attempt === 0) {
           lastErr = err;
@@ -285,10 +399,9 @@ async function callNanoGPT({ model, system, user, messages, temperature = 0.3, m
         }
         throw err;
       }
-      const data = await res.json();
+      const data = JSON.parse(res.body.toString('utf8'));
       return data?.choices?.[0]?.message?.content || '';
     } catch (e) {
-      clearTimeout(timer);
       lastErr = e;
       if (attempt === 0 && !/NanoGPT 4\d\d/.test(String(e.message || ''))) {
         await new Promise((r) => setTimeout(r, 500));
@@ -328,32 +441,97 @@ function cleanTextForTts(raw) {
     .slice(0, 1500);
 }
 
+function detectAudioFormat(buf, mimeHint = '') {
+  if (Buffer.isBuffer(buf) && buf.length >= 4) {
+    if (buf.subarray(0, 4).toString('ascii') === 'OggS') return { ext: 'ogg', mime: 'audio/ogg' };
+    if (buf.length >= 8 && buf.subarray(4, 8).toString('ascii') === 'ftyp') return { ext: 'm4a', mime: 'audio/mp4' };
+    if (buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) return { ext: 'webm', mime: 'audio/webm' };
+    if (buf.subarray(0, 4).toString('ascii') === 'RIFF') return { ext: 'wav', mime: 'audio/wav' };
+    if (buf.subarray(0, 3).toString('ascii') === 'ID3' || (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0)) {
+      return { ext: 'mp3', mime: 'audio/mpeg' };
+    }
+  }
+  const m = String(mimeHint || '').toLowerCase();
+  if (m.includes('mp4') || m.includes('m4a') || m.includes('aac')) return { ext: 'm4a', mime: 'audio/mp4' };
+  if (m.includes('mpeg') || m.includes('mp3')) return { ext: 'mp3', mime: 'audio/mpeg' };
+  if (m.includes('wav')) return { ext: 'wav', mime: 'audio/wav' };
+  if (m.includes('webm')) return { ext: 'webm', mime: 'audio/webm' };
+  return { ext: 'ogg', mime: 'audio/ogg' };
+}
+
+function buildMultipartBuffer(fields, filePart) {
+  const boundary = `----AstrosandStt${crypto.randomBytes(12).toString('hex')}`;
+  const chunks = [];
+  for (const [k, v] of fields) {
+    chunks.push(Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`,
+      'utf8',
+    ));
+  }
+  chunks.push(Buffer.from(
+    `--${boundary}\r\nContent-Disposition: form-data; name="${filePart.field}"; filename="${filePart.filename}"\r\nContent-Type: ${filePart.mime}\r\n\r\n`,
+    'utf8',
+  ));
+  chunks.push(filePart.buf);
+  chunks.push(Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8'));
+  return {
+    contentType: `multipart/form-data; boundary=${boundary}`,
+    bodyBuf: Buffer.concat(chunks),
+  };
+}
+
 async function transcribeAudio(buf, filename = 'voice.ogg', mime = 'audio/ogg') {
   if (!NANOGPT_API_KEY) throw new Error('NANOGPT_API_KEY is not configured');
-  const form = new FormData();
-  form.append('file', new Blob([buf], { type: mime }), filename);
-  form.append('model', STT_MODEL);
-  form.append('language', 'ru');
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(new Error('STT timeout')), 45000);
-  try {
-    const res = await fetch(`${NANOGPT_BASE_URL}/audio/transcriptions`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${NANOGPT_API_KEY}` },
-      body: form,
-      signal: ctrl.signal,
-    });
-    if (!res.ok) {
-      const errText = await res.text().catch(() => '');
-      throw new Error(`STT ${res.status}: ${errText.slice(0, 220)}`);
+  const fallbackModel = STT_MODEL === 'whisper-1' ? 'Whisper-Large-V3' : 'whisper-1';
+  let curFilename = filename;
+  let curModel = STT_MODEL;
+  let lastErr;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const t0 = Date.now();
+    const { contentType, bodyBuf } = buildMultipartBuffer(
+      [['model', curModel], ['language', 'ru']],
+      { field: 'file', filename: curFilename, mime, buf },
+    );
+    try {
+      const res = await nanoRequest('/audio/transcriptions', {
+        method: 'POST',
+        headers: { 'Content-Type': contentType },
+        bodyBuf,
+        timeoutMs: 25000,
+        timeoutLabel: 'STT timeout',
+      });
+      const rawTxt = res.body.toString('utf8');
+      if (!res.ok) {
+        if (attempt === 0 && /AUDIO_TRACK_MISSING/i.test(rawTxt) && curFilename.toLowerCase().endsWith('.m4a')) {
+          console.warn(`[stt] retry with .mp4 after AUDIO_TRACK_MISSING (${Date.now() - t0}ms)`);
+          curFilename = curFilename.replace(/\.m4a$/i, '.mp4');
+          continue;
+        }
+        const err = new Error(`STT ${res.status}: ${rawTxt.slice(0, 220)}`);
+        if (attempt === 0 && (res.status === 429 || res.status >= 500)) {
+          console.warn(`[stt] retry with ${fallbackModel} after HTTP ${res.status} (${Date.now() - t0}ms)`);
+          curModel = fallbackModel;
+          lastErr = err;
+          continue;
+        }
+        throw err;
+      }
+      const data = JSON.parse(rawTxt);
+      const out = String(data?.text || '').trim();
+      if (!out) throw new Error('Не удалось распознать речь');
+      console.log(`[stt] ok model=${curModel} bytes=${buf.length} ms=${Date.now() - t0}`);
+      return out;
+    } catch (e) {
+      lastErr = e;
+      if (attempt === 0 && /STT timeout|ECONNRESET|ETIMEDOUT|socket hang up/i.test(String(e?.message || ''))) {
+        console.warn(`[stt] retry with ${fallbackModel} after ${e.message} (${Date.now() - t0}ms)`);
+        curModel = fallbackModel;
+        continue;
+      }
+      throw e;
     }
-    const data = await res.json();
-    const out = String(data?.text || '').trim();
-    if (!out) throw new Error('Не удалось распознать речь');
-    return out;
-  } finally {
-    clearTimeout(timer);
   }
+  throw lastErr;
 }
 
 async function synthesizeSpeech(text, format = 'mp3', voice = TTS_VOICE) {
@@ -361,31 +539,24 @@ async function synthesizeSpeech(text, format = 'mp3', voice = TTS_VOICE) {
   const input = cleanTextForTts(text);
   if (!input) throw new Error('Пустой текст для озвучки');
   const fmt = format === 'opus' ? 'opus' : 'mp3';
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(new Error('TTS timeout')), 45000);
-  try {
-    const res = await fetch(`${NANOGPT_BASE_URL}/audio/speech`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${NANOGPT_API_KEY}`,
-      },
-      body: JSON.stringify({
-        model: TTS_MODEL,
-        input,
-        voice: String(voice || TTS_VOICE).trim() || TTS_VOICE,
-        response_format: fmt,
-      }),
-      signal: ctrl.signal,
-    });
-    if (!res.ok) {
-      const errText = await res.text().catch(() => '');
-      throw new Error(`TTS ${res.status}: ${errText.slice(0, 220)}`);
-    }
-    return Buffer.from(await res.arrayBuffer());
-  } finally {
-    clearTimeout(timer);
+  const bodyBuf = Buffer.from(JSON.stringify({
+    model: TTS_MODEL,
+    input,
+    voice: String(voice || TTS_VOICE).trim() || TTS_VOICE,
+    response_format: fmt,
+  }), 'utf8');
+  const res = await nanoRequest('/audio/speech', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    bodyBuf,
+    timeoutMs: 35000,
+    timeoutLabel: 'TTS timeout',
+  });
+  if (!res.ok) {
+    const errText = res.body.toString('utf8');
+    throw new Error(`TTS ${res.status}: ${errText.slice(0, 220)}`);
   }
+  return res.body;
 }
 
 const memory = createMemory(DATA_DIR, todayK);
@@ -931,54 +1102,16 @@ async function generateSummary(monthKey, formatHint, storeFile = STATE_FILE) {
 }
 
 /* ---------------- Telegram Bot + вечерний чек-ин в 23:00 ---------------- */
-function tgRawViaHttpProxy(proxyUrlStr, method, targetPath, extraHeaders, bodyBuf) {
-  return new Promise((resolve, reject) => {
-    const p = new URL(proxyUrlStr);
-    const headers = { Host: 'api.telegram.org:443' };
-    if (p.username || p.password) {
-      const auth = Buffer.from(`${decodeURIComponent(p.username)}:${decodeURIComponent(p.password)}`).toString('base64');
-      headers['Proxy-Authorization'] = `Basic ${auth}`;
-    }
-    const connectReq = http.request({
-      host: p.hostname,
-      port: Number(p.port || 80),
-      method: 'CONNECT',
-      path: 'api.telegram.org:443',
-      headers,
-      timeout: 20000,
-    });
-    connectReq.on('connect', (res, socket) => {
-      if (res.statusCode !== 200) {
-        socket.destroy();
-        return reject(new Error(`Proxy CONNECT failed: HTTP ${res.statusCode}`));
-      }
-      const tlsSocket = tls.connect({ socket, servername: 'api.telegram.org' });
-      const reqHeaders = Object.assign({}, extraHeaders || {});
-      if (bodyBuf) reqHeaders['Content-Length'] = bodyBuf.length;
-      const req = https.request({
-        hostname: 'api.telegram.org',
-        path: targetPath,
-        method,
-        createConnection: () => tlsSocket,
-        headers: reqHeaders,
-        timeout: 45000,
-      }, (resp) => {
-        const chunks = [];
-        resp.on('data', (c) => chunks.push(c));
-        resp.on('end', () => {
-          tlsSocket.destroy();
-          resolve(Buffer.concat(chunks));
-        });
-      });
-      req.on('timeout', () => { req.destroy(new Error('Telegram request timeout')); });
-      req.on('error', (err) => { tlsSocket.destroy(); socket.destroy(); reject(err); });
-      if (bodyBuf) req.end(bodyBuf);
-      else req.end();
-    });
-    connectReq.on('timeout', () => { connectReq.destroy(new Error('Proxy CONNECT timeout')); });
-    connectReq.on('error', reject);
-    connectReq.end();
-  });
+async function tgRawViaHttpProxy(proxyUrlStr, method, targetPath, extraHeaders, bodyBuf) {
+  const res = await httpsViaHttpProxy(
+    proxyUrlStr,
+    `https://api.telegram.org${targetPath}`,
+    method,
+    extraHeaders,
+    bodyBuf,
+    45000,
+  );
+  return res.body;
 }
 
 async function tgCall(method, body) {
@@ -2172,12 +2305,8 @@ const server = http.createServer(async (req, res) => {
           if (ct.startsWith('audio/') || ct.startsWith('video/')) mime = ct.split(';')[0].trim();
         }
         if (!audioBuf || !audioBuf.length) return sendJson(res, 400, { ok: false, error: 'empty audio' });
-        const ext = mime.includes('mp4') || mime.includes('m4a') || mime.includes('aac') ? 'm4a'
-          : mime.includes('mpeg') || mime.includes('mp3') ? 'mp3'
-          : mime.includes('wav') ? 'wav'
-          : mime.includes('webm') ? 'webm'
-          : 'ogg';
-        const text = await transcribeAudio(audioBuf, `voice.${ext}`, mime);
+        const fmtInfo = detectAudioFormat(audioBuf, mime);
+        const text = await transcribeAudio(audioBuf, `voice.${fmtInfo.ext}`, fmtInfo.mime);
         if (!wantChat) return sendJson(res, 200, { ok: true, text });
         const reqTopic = urlObj.searchParams.get('topic') || bodyTopic || loadStore().meta?.chatTopic || 'auto';
         const r = await companion.handleMessage(text, STATE_FILE, { topic: reqTopic });
@@ -2334,5 +2463,6 @@ const server = http.createServer(async (req, res) => {
 
 server.listen(PORT, () => {
   console.log(`ASTROSAND backend listening on :${PORT} (data: ${DATA_DIR})`);
+  if (AI_PROXY) console.log('[ai] NanoGPT via HTTP proxy');
   startTelegramBot().catch((e) => console.error('[tg] init failed:', e));
 });
