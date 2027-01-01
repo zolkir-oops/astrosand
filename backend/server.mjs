@@ -51,6 +51,40 @@ const SUMMARY_MODEL = (process.env.SUMMARY_MODEL || 'gemini-2.5-pro').trim();
 const STT_MODEL = (process.env.STT_MODEL || 'whisper-1').trim();
 const TTS_MODEL = (process.env.TTS_MODEL || 'gpt-4o-mini-tts').trim();
 const TTS_VOICE = (process.env.TTS_VOICE || 'ash').trim();
+const TTS_VOICES = [
+  { id: 'ash', label: 'Ash · мужской спокойный' },
+  { id: 'onyx', label: 'Onyx · мужской глубокий' },
+  { id: 'echo', label: 'Echo · мужской мягкий' },
+  { id: 'verse', label: 'Verse · мужской живой' },
+  { id: 'nova', label: 'Nova · женский тёплый' },
+  { id: 'coral', label: 'Coral · женский яркий' },
+  { id: 'sage', label: 'Sage · женский спокойный' },
+  { id: 'shimmer', label: 'Shimmer · женский мягкий' },
+  { id: 'alloy', label: 'Alloy · нейтральный' },
+];
+function getActiveTtsVoice(store) {
+  const saved = String(store?.meta?.ttsVoice || '').trim().toLowerCase();
+  if (saved && TTS_VOICES.some((v) => v.id === saved)) return saved;
+  return TTS_VOICES.some((v) => v.id === TTS_VOICE) ? TTS_VOICE : 'ash';
+}
+function buildTgVoiceMenu(store) {
+  const curVoice = getActiveTtsVoice(store);
+  const auto = Boolean(store?.meta?.voiceAuto);
+  const curLabel = TTS_VOICES.find((v) => v.id === curVoice)?.label || curVoice;
+  const kb = [
+    [{ text: auto ? '🔊 Автоозвучка текста: ВКЛ' : '🔇 Автоозвучка текста: ВЫКЛ', callback_data: 'voice_auto:toggle' }],
+  ];
+  for (let i = 0; i < TTS_VOICES.length; i += 3) {
+    kb.push(TTS_VOICES.slice(i, i + 3).map((v) => ({
+      text: `${v.id === curVoice ? '✓ ' : ''}${v.id[0].toUpperCase()}${v.id.slice(1)}`,
+      callback_data: `voice_set:${v.id}`,
+    })));
+  }
+  return {
+    text: `Голос ответа: ${curLabel}\nАвтоозвучка на текст: ${auto ? 'включена' : 'выключена'}\n(На голосовые я всегда отвечаю голосом.)`,
+    reply_markup: { inline_keyboard: kb },
+  };
+}
 
 const DISABLE_TG_BOT = String(process.env.DISABLE_TG_BOT || '').trim() === '1';
 const TELEGRAM_BOT_TOKEN = DISABLE_TG_BOT ? '' : (process.env.TELEGRAM_BOT_TOKEN || '').trim();
@@ -1485,6 +1519,42 @@ async function handleTelegramUpdate(update) {
       }
       return;
     }
+    if (data === 'voice_auto:toggle') {
+      if (role !== 'owner') {
+        await tgCall('answerCallbackQuery', { callback_query_id: cq.id, text: 'Доступно только владельцу' });
+        return;
+      }
+      if (!stCheck.meta || typeof stCheck.meta !== 'object') stCheck.meta = {};
+      stCheck.meta.voiceAuto = !stCheck.meta.voiceAuto;
+      saveStore(stCheck, STATE_FILE);
+      const menu = buildTgVoiceMenu(stCheck);
+      await tgCall('answerCallbackQuery', { callback_query_id: cq.id, text: stCheck.meta.voiceAuto ? 'Автоозвучка ВКЛ' : 'Автоозвучка ВЫКЛ' });
+      if (chatId && msgId) {
+        await tgCall('editMessageText', { chat_id: chatId, message_id: msgId, text: menu.text, reply_markup: menu.reply_markup }).catch(() => {});
+      }
+      return;
+    }
+    if (data.startsWith('voice_set:')) {
+      if (role !== 'owner') {
+        await tgCall('answerCallbackQuery', { callback_query_id: cq.id, text: 'Доступно только владельцу' });
+        return;
+      }
+      const vid = data.slice(10).trim().toLowerCase();
+      const found = TTS_VOICES.find((v) => v.id === vid);
+      if (!found) {
+        await tgCall('answerCallbackQuery', { callback_query_id: cq.id, text: 'Неизвестный голос' });
+        return;
+      }
+      if (!stCheck.meta || typeof stCheck.meta !== 'object') stCheck.meta = {};
+      stCheck.meta.ttsVoice = found.id;
+      saveStore(stCheck, STATE_FILE);
+      const menu = buildTgVoiceMenu(stCheck);
+      await tgCall('answerCallbackQuery', { callback_query_id: cq.id, text: `Голос: ${found.label}` });
+      if (chatId && msgId) {
+        await tgCall('editMessageText', { chat_id: chatId, message_id: msgId, text: menu.text, reply_markup: menu.reply_markup }).catch(() => {});
+      }
+      return;
+    }
     if (data.startsWith('tts_say:')) {
       const txt = TTS_CACHE.get(data.slice(8));
       if (!txt) {
@@ -1494,7 +1564,7 @@ async function handleTelegramUpdate(update) {
       await tgCall('answerCallbackQuery', { callback_query_id: cq.id, text: 'Озвучиваю…' });
       try {
         if (chatId) await tgCall('sendChatAction', { chat_id: chatId, action: 'record_voice' }).catch(() => {});
-        const ogg = await synthesizeSpeech(txt, 'opus');
+        const ogg = await synthesizeSpeech(txt, 'opus', getActiveTtsVoice(stCheck));
         if (chatId) await tgSendVoice(chatId, ogg);
       } catch (e) {
         if (chatId) await tgCall('sendMessage', { chat_id: chatId, text: `Не вышло озвучить: ${e.message}` });
@@ -1677,7 +1747,7 @@ async function handleTelegramUpdate(update) {
       });
       try {
         await tgCall('sendChatAction', { chat_id: chatId, action: 'record_voice' }).catch(() => {});
-        const ogg = await synthesizeSpeech(r.reply, 'opus');
+        const ogg = await synthesizeSpeech(r.reply, 'opus', getActiveTtsVoice(st0));
         await tgSendVoice(chatId, ogg);
       } catch (ttsErr) {
         console.warn('[tg] voice reply err:', ttsErr.message);
@@ -1794,19 +1864,24 @@ async function handleTelegramUpdate(update) {
     return;
   }
 
-  if (text === '/voice') {
+  if (text === '/voice' || text.startsWith('/voice ')) {
     if (role !== 'owner') {
       await tgCall('sendMessage', { chat_id: chatId, text: 'Настройка голоса доступна только владельцу.' });
       return;
     }
-    st0.meta.voiceAuto = !st0.meta.voiceAuto;
-    saveStore(st0, STATE_FILE);
-    await tgCall('sendMessage', {
-      chat_id: chatId,
-      text: st0.meta.voiceAuto
-        ? '🔊 Автоозвучка ответов на текстовые сообщения включена. (На голосовые я всегда отвечаю голосом.)'
-        : '🔇 Автоозвучка ответов на текст выключена. Кнопка «🔊 Озвучить» остаётся под каждым ответом.',
-    });
+    const arg = text.slice(6).trim().toLowerCase();
+    if (arg) {
+      const hit = TTS_VOICES.find((v) => v.id === arg);
+      if (hit) {
+        if (!st0.meta || typeof st0.meta !== 'object') st0.meta = {};
+        st0.meta.ttsVoice = hit.id;
+        saveStore(st0, STATE_FILE);
+        await tgCall('sendMessage', { chat_id: chatId, text: `Голос ответа: ${hit.label}` });
+        return;
+      }
+    }
+    const menu = buildTgVoiceMenu(st0);
+    await tgCall('sendMessage', { chat_id: chatId, text: menu.text, reply_markup: menu.reply_markup });
     return;
   }
 
@@ -1946,7 +2021,7 @@ async function handleTelegramUpdate(update) {
   if (role === 'owner' && st0.meta?.voiceAuto) {
     try {
       await tgCall('sendChatAction', { chat_id: chatId, action: 'record_voice' }).catch(() => {});
-      const ogg = await synthesizeSpeech(r.reply, 'opus');
+      const ogg = await synthesizeSpeech(r.reply, 'opus', getActiveTtsVoice(st0));
       await tgSendVoice(chatId, ogg);
     } catch (ttsErr) {
       console.warn('[tg] auto-tts err:', ttsErr.message);
@@ -2236,10 +2311,23 @@ const server = http.createServer(async (req, res) => {
           date: todayK(),
           activeTopic: curStore.meta?.chatTopic || 'auto',
           topics: (memory.TOPICS || []).map(({ id, label }) => ({ id, label })),
+          ttsVoice: getActiveTtsVoice(curStore),
+          ttsVoices: TTS_VOICES,
           messages: memory.getChatHistory(60, 14),
           todayDigest: memory.readDailyArchive(todayK()),
           pending: companion.getLatestPending(),
         });
+      }
+      if (urlPath === '/api/chat/voice' && req.method === 'POST') {
+        const body = JSON.parse((await readBody(req)) || '{}');
+        const rawVoice = String(body.voice || '').trim().toLowerCase();
+        const found = TTS_VOICES.find((v) => v.id === rawVoice);
+        if (!found) return sendJson(res, 400, { ok: false, error: 'invalid voice' });
+        const curStore = loadStore();
+        if (!curStore.meta || typeof curStore.meta !== 'object') curStore.meta = {};
+        curStore.meta.ttsVoice = found.id;
+        saveStore(curStore);
+        return sendJson(res, 200, { ok: true, voice: found.id });
       }
       if (urlPath === '/api/chat/daily' && req.method === 'POST') {
         const result = await companion.summarizeDay(STATE_FILE);
@@ -2275,15 +2363,9 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, {
           ok: true,
           topic: r.topic,
+          topics: r.topics || [r.topic],
           reply: r.reply,
-          proposal: r.proposal
-            ? {
-                id: r.proposal.id,
-                count: r.proposal.count,
-                preview: companion.formatProposal(r.proposal.id),
-                items: r.proposal.items,
-              }
-            : null,
+          proposal: r.proposal ? companion.serializeProposal(r.proposal.id) : null,
         });
       }
       if (urlPath === '/api/voice' && req.method === 'POST') {
@@ -2313,23 +2395,18 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, {
           ok: true,
           topic: r.topic,
+          topics: r.topics || [r.topic],
           text,
           reply: r.reply,
-          proposal: r.proposal
-            ? {
-                id: r.proposal.id,
-                count: r.proposal.count,
-                preview: companion.formatProposal(r.proposal.id),
-                items: r.proposal.items,
-              }
-            : null,
+          proposal: r.proposal ? companion.serializeProposal(r.proposal.id) : null,
         });
       }
       if (urlPath === '/api/tts' && req.method === 'POST') {
         const body = JSON.parse((await readBody(req)) || '{}');
         if (!String(body.text || '').trim()) return sendJson(res, 400, { ok: false, error: 'empty text' });
         const fmt = body.format === 'opus' ? 'opus' : 'mp3';
-        const audio = await synthesizeSpeech(body.text, fmt, body.voice);
+        const voice = body.voice || getActiveTtsVoice(loadStore());
+        const audio = await synthesizeSpeech(body.text, fmt, voice);
         res.writeHead(200, {
           'Content-Type': fmt === 'opus' ? 'audio/ogg' : 'audio/mpeg',
           'Content-Length': audio.length,
@@ -2340,7 +2417,8 @@ const server = http.createServer(async (req, res) => {
       }
       if (urlPath === '/api/chat/confirm' && req.method === 'POST') {
         const body = JSON.parse((await readBody(req)) || '{}');
-        const r = body.reject ? companion.rejectProposal(body.proposalId) : companion.confirmProposal(body.proposalId);
+        const opts = Array.isArray(body.selected) ? { selected: body.selected } : {};
+        const r = body.reject ? companion.rejectProposal(body.proposalId) : companion.confirmProposal(body.proposalId, opts);
         return sendJson(res, 200, r);
       }
       if (urlPath === '/api/summary' && req.method === 'POST') {

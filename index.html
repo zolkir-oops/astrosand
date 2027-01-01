@@ -716,6 +716,15 @@ body.in-chat #screen{height:100%;width:100%;min-width:0;max-width:100%;display:f
 .cprop{flex:none;margin:0 10px 8px;padding:11px 12px;border:1px solid var(--tx);border-radius:14px;background:#0e1215;text-transform:none;letter-spacing:0;font-family:var(--text)}
 .cprop .cp-hd{font-family:"Share Tech Mono",monospace;font-size:9.5px;letter-spacing:.12em;text-transform:uppercase;margin-bottom:6px;color:#fff}
 .cprop .cp-body{font-size:13px;line-height:1.45;white-space:pre-wrap;color:#e6eaec;margin-bottom:9px}
+.cp-list{display:flex;flex-direction:column;gap:5px;margin-bottom:9px;max-height:190px;overflow-y:auto}
+.cp-row{display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid #242a2e;border-radius:10px;background:rgba(255,255,255,.03)}
+.cp-row.off{opacity:.42}
+.cp-row.off .cp-lbl{text-decoration:line-through}
+.cp-chk{width:20px;height:20px;min-width:20px;border-radius:6px;border:1px solid var(--ln);background:transparent;color:#000;padding:0;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;cursor:pointer}
+.cp-chk.on{background:var(--tx);border-color:var(--tx)}
+.cp-lbl{flex:1;min-width:0;font-size:13px;line-height:1.3;color:#e6eaec;cursor:pointer}
+.cp-adj{flex:none;border:1px solid var(--ln);background:rgba(255,255,255,.06);color:#f4f4f4;border-radius:999px;padding:4px 9px;font-family:"Share Tech Mono",monospace;font-size:10px;letter-spacing:.05em;cursor:pointer;white-space:nowrap}
+.cp-adj.half{border-color:#e6eaec;background:rgba(255,255,255,.16);color:#fff}
 .cprop .cp-btns{display:flex;gap:8px}
 .cprop .cp-btns button{flex:1;border-radius:10px;padding:9px 10px;font-family:"Share Tech Mono",monospace;font-size:10px;letter-spacing:.08em;text-transform:uppercase;cursor:pointer;border:1px solid var(--ln);background:transparent;color:var(--tx)}
 .cprop .cp-btns button.pri{background:var(--tx);color:#000;border-color:var(--tx);font-weight:700}
@@ -3979,18 +3988,135 @@ function viewThoughts(){
 /* ================= агент / чат ================= */
 const CHAT_TOPICS=[{id:'auto',label:'Авто'},{id:'дела',label:'Дела'},{id:'отношения',label:'Отношения'},{id:'проекты',label:'Проекты'},{id:'дом',label:'Дом'},{id:'блог',label:'Блог'},{id:'работа',label:'Работа'},{id:'здоровье',label:'Здоровье'},{id:'переезд',label:'Переезд'}];
 let chatMsgs=[],chatLoaded=false,chatLoading=false,chatErr='',chatStatus='',chatBusy=false,chatPending=null,chatDigest=null,chatOldThoughts=false;
-let chatTopic='auto',chatDetectedTopic='';
+let chatTopic='auto',chatDetectedTopic='',chatDetectedTopics=[];
 try{const savedT=localStorage.getItem('astrosand-chat-topic');if(savedT&&CHAT_TOPICS.some(t=>t.id===savedT))chatTopic=savedT;}catch(e){}
 function chatTopicLabel(id){const f=CHAT_TOPICS.find(t=>t.id===id);return f?f.label:(id||'');}
 function setChatTopic(id){
   if(!id||!CHAT_TOPICS.some(t=>t.id===id))return;
   chatTopic=id;
-  if(id!=='auto')chatDetectedTopic='';
+  if(id!=='auto'){chatDetectedTopic='';chatDetectedTopics=[];}
   try{localStorage.setItem('astrosand-chat-topic',id)}catch(e){}
   refresh();
   if(!DEMO_ENTRY&&!TEST_MODE){
     fetch('/api/chat/topic',{method:'POST',headers:syncHeaders(),body:JSON.stringify({topic:id})}).catch(()=>{});
   }
+}
+const CP_MOODS=['ужас','чуть плохо','чуть хорошо','очень хорошо'];
+const CP_FIELDS={today:'сегодня',later:'потом',someday:'когда-нибудь'};
+const CHAT_VOICES=[
+  {id:'ash',label:'Ash · мужской спокойный'},
+  {id:'onyx',label:'Onyx · мужской глубокий'},
+  {id:'echo',label:'Echo · мужской мягкий'},
+  {id:'verse',label:'Verse · мужской живой'},
+  {id:'nova',label:'Nova · женский тёплый'},
+  {id:'coral',label:'Coral · женский яркий'},
+  {id:'sage',label:'Sage · женский спокойный'},
+  {id:'shimmer',label:'Shimmer · женский мягкий'},
+  {id:'alloy',label:'Alloy · нейтральный'},
+];
+let chatVoice='ash';
+try{const sv=localStorage.getItem('astrosand-tts-voice');if(sv&&CHAT_VOICES.some(v=>v.id===sv))chatVoice=sv;}catch(e){}
+function chatVoiceLabel(id){const f=CHAT_VOICES.find(v=>v.id===id);return f?f.label:(id||'ash');}
+function cpDateTag(dt){
+  const td=(chatPending&&chatPending.date)||todayK();
+  const yd=(chatPending&&chatPending.yesterday)||backK(1);
+  const tm=(chatPending&&chatPending.tomorrow)||shiftDateK(td,1);
+  if(!dt||dt===td)return 'сегодня';
+  if(dt===yd)return 'вчера';
+  if(dt===tm)return 'завтра';
+  return dt;
+}
+function shiftDateK(iso,days){
+  const m=String(iso||'').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if(!m)return todayK();
+  const d=new Date(Date.UTC(Number(m[1]),Number(m[2])-1,Number(m[3])+days));
+  return d.getUTCFullYear()+'-'+String(d.getUTCMonth()+1).padStart(2,'0')+'-'+String(d.getUTCDate()).padStart(2,'0');
+}
+function cpTaskSlot(act){
+  const td=(chatPending&&chatPending.date)||todayK();
+  const tm=(chatPending&&chatPending.tomorrow)||shiftDateK(td,1);
+  if(act.fieldId==='today')return 'today';
+  if(act.fieldId==='later'&&act.date===tm)return 'tomorrow';
+  if(act.fieldId==='later')return 'later';
+  return 'someday';
+}
+function cpTaskSlotLabel(slot){
+  return {today:'сегодня',tomorrow:'завтра',later:'потом',someday:'когда-н.'}[slot]||'сегодня';
+}
+function setChatPending(prop){
+  if(!prop){chatPending=null;return}
+  let actions=Array.isArray(prop.actions)&&prop.actions.length
+    ? prop.actions.map((a,i)=>Object.assign({},a,{idx:a.idx!==undefined?a.idx:i,_on:true}))
+    : (Array.isArray(prop.items)?prop.items.map((lbl,i)=>({idx:i,type:'raw',label:lbl,_on:true})):[]);
+  chatPending=Object.assign({},prop,{actions});
+}
+function togglePropItem(i){
+  if(!chatPending||!chatPending.actions||!chatPending.actions[i])return;
+  chatPending.actions[i]._on=!chatPending.actions[i]._on;
+  refresh();
+}
+function rebuildPropLabel(act){
+  const td=(chatPending&&chatPending.date)||todayK();
+  if(act.type==='toggle_habit'){
+    const dt=act.date||td;
+    const suf=dt!==td?(' ('+cpDateTag(dt)+')'):'';
+    const nm=act.habitName||'привычка';
+    act.label=Number(act.value)===0.5?('Привычка «'+nm+'» ½'+suf):('Привычка «'+nm+'» ✓'+suf);
+  }else if(act.type==='set_mood'){
+    const dt=act.date||td;
+    act.label='Самочувствие ('+cpDateTag(dt)+'): '+CP_MOODS[Number(act.level)||0];
+  }else if(act.type==='add_event'){
+    const dt=act.date||td;
+    act.label='Событие (+1'+(dt!==td?(' · '+cpDateTag(dt)):'')+'): '+(act.text||'')+(act.sphereLabel||'');
+  }else if(act.type==='add_task'&&!act.done){
+    const slot=cpTaskSlot(act);
+    const lbl={today:'сегодня',tomorrow:'завтра',later:'потом',someday:'когда-нибудь'}[slot];
+    act.label='Задача ('+lbl+'): '+(act.text||'')+(act.sphereLabel||'');
+  }
+}
+function cyclePropHabit(i){
+  if(!chatPending||!chatPending.actions||!chatPending.actions[i])return;
+  const act=chatPending.actions[i];
+  const nv=(Number(act.value)===0.5)?1:0.5;
+  act.value=nv;act.done=true;act._on=true;
+  rebuildPropLabel(act);
+  refresh();
+}
+function cyclePropMood(i){
+  if(!chatPending||!chatPending.actions||!chatPending.actions[i])return;
+  const act=chatPending.actions[i];
+  act.level=((Number(act.level)||0)+1)%4;
+  act._on=true;
+  rebuildPropLabel(act);
+  refresh();
+}
+function cyclePropField(i){
+  if(!chatPending||!chatPending.actions||!chatPending.actions[i])return;
+  const act=chatPending.actions[i];
+  if(act.done)return;
+  const td=(chatPending&&chatPending.date)||todayK();
+  const tm=(chatPending&&chatPending.tomorrow)||shiftDateK(td,1);
+  const order=['today','tomorrow','later','someday'];
+  const cur=order.indexOf(cpTaskSlot(act));
+  const next=order[(cur+1)%order.length];
+  if(next==='today'){act.fieldId='today';act.date=td;}
+  else if(next==='tomorrow'){act.fieldId='later';act.date=tm;}
+  else if(next==='later'){act.fieldId='later';act.date=null;}
+  else{act.fieldId='someday';act.date=null;}
+  act._on=true;
+  rebuildPropLabel(act);
+  refresh();
+}
+function cyclePropDate(i){
+  if(!chatPending||!chatPending.actions||!chatPending.actions[i])return;
+  const act=chatPending.actions[i];
+  const td=(chatPending&&chatPending.date)||todayK();
+  const yd=(chatPending&&chatPending.yesterday)||shiftDateK(td,-1);
+  act.date=(act.date===yd)?td:yd;
+  act.isToday=(act.date===td);
+  act._on=true;
+  rebuildPropLabel(act);
+  refresh();
 }
 async function resetChatThread(){
   if(chatBusy)return;
@@ -3999,7 +4125,7 @@ async function resetChatThread(){
     const res=await fetch('/api/chat/reset',{method:'POST',headers:syncHeaders(),body:JSON.stringify({})});
     if(!res.ok){toast(res.status===401?'Укажи API_TOKEN в настройках':'Ошибка сброса ('+res.status+')');return}
     chatMsgs.push({role:'system',text:'---',date:todayK(),ts:new Date().toISOString(),meta:{kind:'reset'}});
-    chatDetectedTopic='';
+    chatDetectedTopic='';chatDetectedTopics=[];
     toast('Новая чистая тема');
     refresh();
   }catch(e){toast('Нет связи с сервером')}
@@ -4017,14 +4143,14 @@ function stopChatAudio(){
   if(chatAudioUrl){try{URL.revokeObjectURL(chatAudioUrl)}catch(e){}chatAudioUrl=null;}
   chatPlayingIdx=-1;chatTtsBusy=-1;
 }
-async function speakChatText(text,idx){
-  if(idx!==undefined&&idx!==-1&&chatPlayingIdx===idx){stopChatAudio();refresh();return}
+async function speakChatText(text,idx,overrideVoice){
+  if(idx!==undefined&&idx!==-1&&chatPlayingIdx===idx&&!overrideVoice){stopChatAudio();refresh();return}
   if(!text||DEMO_ENTRY||TEST_MODE)return;
   stopChatAudio();
   chatTtsBusy=(idx!==undefined?idx:-1);
   if(tab==='chat'||tab==='thoughts')refresh();
   try{
-    const res=await fetch('/api/tts',{method:'POST',headers:syncHeaders(),body:JSON.stringify({text:text,format:'mp3'})});
+    const res=await fetch('/api/tts',{method:'POST',headers:syncHeaders(),body:JSON.stringify({text:text,format:'mp3',voice:overrideVoice||chatVoice})});
     if(!res.ok){
       chatTtsBusy=-1;
       toast(res.status===401?'Укажи API_TOKEN в настройках':'Ошибка озвучки ('+res.status+')');
@@ -4110,9 +4236,10 @@ async function toggleVoiceRec(){
         chatErr=emsg;toast(emsg);
       }else{
         if(data.topic)chatDetectedTopic=data.topic;
+        chatDetectedTopics=Array.isArray(data.topics)?data.topics:(data.topic?[data.topic]:[]);
         chatMsgs.push({role:'user',text:'🎙 '+(data.text||''),date:todayK(),ts:new Date().toISOString(),meta:{topic:data.topic||''}});
         chatMsgs.push({role:'assistant',text:data.reply||'',date:todayK(),ts:new Date().toISOString(),meta:{topic:data.topic||''}});
-        if(data.proposal)chatPending=data.proposal;
+        if(data.proposal)setChatPending(data.proposal);
         const replyIdx=chatMsgs.length-1;
         chatBusy=false;chatStatus='';refresh();
         if(data.reply)void speakChatText(data.reply,replyIdx);
@@ -4157,10 +4284,14 @@ async function loadChatHistory(silent){
     if(data&&data.ok){
       chatMsgs=Array.isArray(data.messages)?data.messages:[];
       chatDigest=data.todayDigest||null;
-      chatPending=data.pending||null;
+      setChatPending(data.pending||null);
       if(data.activeTopic&&CHAT_TOPICS.some(t=>t.id===data.activeTopic)){
         chatTopic=data.activeTopic;
         try{localStorage.setItem('astrosand-chat-topic',chatTopic)}catch(e){}
+      }
+      if(data.ttsVoice&&CHAT_VOICES.some(v=>v.id===data.ttsVoice)){
+        chatVoice=data.ttsVoice;
+        try{localStorage.setItem('astrosand-tts-voice',chatVoice)}catch(e){}
       }
       chatErr='';
     }else{
@@ -4175,9 +4306,10 @@ async function loadChatHistory(silent){
   }
 }
 function viewChat(){
+  const autoList=(chatDetectedTopics.length?chatDetectedTopics:(chatDetectedTopic?[chatDetectedTopic]:[])).filter(t=>t&&t!=='общее');
   const idleSub=chatTopic!=='auto'
     ? ('фокус: '+chatTopicLabel(chatTopic))
-    : ((chatDetectedTopic&&chatDetectedTopic!=='общее')?('авто · '+chatTopicLabel(chatDetectedTopic)):'в сети');
+    : (autoList.length?('авто · '+autoList.map(chatTopicLabel).join(' + ')):'в сети');
   const stTxt=chatRecording?('запись · '+chatRecSec+'с'):(chatBusy?(chatStatus||'думаю…'):(chatLoading?'обновляю…':idleSub));
   const stCls=(chatRecording||chatBusy)?'ch-sub live':'ch-sub';
   let h='<div class="chat-shell">'+
@@ -4233,9 +4365,35 @@ function viewChat(){
   }
   h+='</div>';
   if(chatPending){
-    h+='<div class="cprop"><div class="cp-hd">Подтверди действие ('+chatPending.count+')</div>'+
-      '<div class="cp-body">'+esc(chatPending.preview||'')+'</div>'+
-      '<div class="cp-btns"><button type="button" class="pri" data-a="chat-ok"'+(chatBusy?' disabled':'')+'>✓ Подтвердить</button>'+
+    const acts=Array.isArray(chatPending.actions)?chatPending.actions:[];
+    const selCnt=acts.filter(x=>x._on!==false).length;
+    const rowsHtml=acts.map((act,i)=>{
+      const on=act._on!==false;
+      let adj='';
+      if(act.type==='toggle_habit'){
+        const isHalf=Number(act.value)===0.5;
+        const dtLbl=cpDateTag(act.date)==='вчера'?'вч':'сег';
+        adj='<button type="button" class="cp-adj" data-a="chat-prop-date" data-i="'+i+'" title="Сегодня или вчера">'+dtLbl+'</button>'+
+          '<button type="button" class="cp-adj'+(isHalf?' half':'')+'" data-a="chat-prop-habit" data-i="'+i+'" title="Полностью или половина">'+(isHalf?'½ пол.':'✓ 1')+'</button>';
+      }else if(act.type==='set_mood'){
+        const dtLbl=cpDateTag(act.date)==='вчера'?'вч':'сег';
+        adj='<button type="button" class="cp-adj" data-a="chat-prop-date" data-i="'+i+'" title="Сегодня или вчера">'+dtLbl+'</button>'+
+          '<button type="button" class="cp-adj" data-a="chat-prop-mood" data-i="'+i+'" title="Изменить самочувствие">↻</button>';
+      }else if(act.type==='add_event'){
+        const dtLbl=cpDateTag(act.date)==='вчера'?'вч':'сег';
+        adj='<button type="button" class="cp-adj" data-a="chat-prop-date" data-i="'+i+'" title="Сегодня или вчера">'+dtLbl+'</button>';
+      }else if(act.type==='add_task'&&!act.done){
+        adj='<button type="button" class="cp-adj" data-a="chat-prop-field" data-i="'+i+'" title="Куда поставить">'+esc(cpTaskSlotLabel(cpTaskSlot(act)))+'</button>';
+      }
+      return '<div class="cp-row'+(on?'':' off')+'">'+
+        '<button type="button" class="cp-chk'+(on?' on':'')+'" data-a="chat-prop-toggle" data-i="'+i+'" aria-label="Выбрать">'+(on?'✓':'')+'</button>'+
+        '<span class="cp-lbl" data-a="chat-prop-toggle" data-i="'+i+'">'+esc(act.label||'')+'</span>'+adj+
+      '</div>';
+    }).join('');
+    const bodyHtml=acts.length?'<div class="cp-list">'+rowsHtml+'</div>':'<div class="cp-body">'+esc(chatPending.preview||'')+'</div>';
+    h+='<div class="cprop"><div class="cp-hd">Подтверди действие ('+selCnt+' из '+(acts.length||chatPending.count)+')</div>'+
+      bodyHtml+
+      '<div class="cp-btns"><button type="button" class="pri" data-a="chat-ok"'+(chatBusy||selCnt===0?' disabled':'')+'>✓ Подтвердить'+(acts.length?' ('+selCnt+')':'')+'</button>'+
       '<button type="button" data-a="chat-no"'+(chatBusy?' disabled':'')+'>✕ Отмена</button></div></div>';
   }
   const micSvg='<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/></svg>';
@@ -4246,9 +4404,34 @@ function viewChat(){
   '</div></div>';
   return h;
 }
+function openChatVoiceModal(){
+  const rows=CHAT_VOICES.map(v=>
+    '<div style="display:flex;align-items:center;gap:6px;margin-bottom:6px">'+
+      '<button type="button" data-vsel="'+esc(v.id)+'" style="flex:1;text-align:left;'+(chatVoice===v.id?'background:var(--tx);color:#000;border-color:var(--tx);font-weight:700':'')+'">'+(chatVoice===v.id?'✓ ':'')+esc(v.label)+'</button>'+
+      '<button type="button" data-vplay="'+esc(v.id)+'" style="width:42px;flex:none" title="Послушать">▶</button>'+
+    '</div>'
+  ).join('');
+  const {sheet,close}=openModal('<h3>ГОЛОС ОТВЕТА</h3><div style="max-height:55vh;overflow-y:auto">'+rows+'</div><button class="full" id="cvClose" style="margin-top:10px">Закрыть</button>');
+  sheet.querySelector('#cvClose').onclick=close;
+  sheet.querySelectorAll('[data-vsel]').forEach(b=>b.onclick=()=>{
+    const vid=b.dataset.vsel;
+    chatVoice=vid;
+    try{localStorage.setItem('astrosand-tts-voice',vid)}catch(e){}
+    if(!DEMO_ENTRY&&!TEST_MODE){
+      fetch('/api/chat/voice',{method:'POST',headers:syncHeaders(),body:JSON.stringify({voice:vid})}).catch(()=>{});
+    }
+    toast('Голос: '+chatVoiceLabel(vid));
+    close();refresh();
+  });
+  sheet.querySelectorAll('[data-vplay]').forEach(b=>b.onclick=()=>{
+    primeChatAudio();
+    void speakChatText('Привет! Так звучит мой голос в ASTROSAND.',-1,b.dataset.vplay);
+  });
+}
 function openChatMenu(){
   const {sheet,close}=openModal(
     '<h3>ЧАТ И ПАМЯТЬ</h3><div class="colbtns">'+
+      '<button id="cmVoice">🎙 Голос ответа ('+esc(chatVoiceLabel(chatVoice).split(' · ')[0])+')</button>'+
       '<button id="cmMem">Память (папки и архивы)</button>'+
       '<button id="cmImp">↑ Импорт контекста из Gemini</button>'+
       '<button id="cmRef">↻ Обновить диалог</button>'+
@@ -4257,6 +4440,7 @@ function openChatMenu(){
     '</div><button class="full" id="cmNo" style="margin-top:10px">Закрыть</button>'
   );
   sheet.querySelector('#cmNo').onclick=close;
+  sheet.querySelector('#cmVoice').onclick=()=>{close();openChatVoiceModal()};
   sheet.querySelector('#cmMem').onclick=()=>{close();void openChatMemory()};
   sheet.querySelector('#cmImp').onclick=()=>{close();openChatImport()};
   sheet.querySelector('#cmRef').onclick=()=>{close();void loadChatHistory(false)};
@@ -4282,8 +4466,9 @@ async function sendChatMsg(){
       chatErr=emsg;toast(emsg);
     }else{
       if(data.topic)chatDetectedTopic=data.topic;
+      chatDetectedTopics=Array.isArray(data.topics)?data.topics:(data.topic?[data.topic]:[]);
       chatMsgs.push({role:'assistant',text:data.reply||'',date:todayK(),ts:new Date().toISOString(),meta:{topic:data.topic||''}});
-      if(data.proposal)chatPending=data.proposal;
+      if(data.proposal)setChatPending(data.proposal);
       if(chatVoiceAuto&&data.reply){
         const replyIdx=chatMsgs.length-1;
         chatBusy=false;chatStatus='';refresh();
@@ -4297,9 +4482,16 @@ async function sendChatMsg(){
 async function confirmChatProposal(reject){
   if(!chatPending||chatBusy)return;
   const pid=chatPending.id;
+  const payload={proposalId:pid,reject:!!reject};
+  if(!reject&&Array.isArray(chatPending.actions)&&chatPending.actions.length){
+    payload.selected=chatPending.actions
+      .filter(x=>x._on!==false)
+      .map(x=>({idx:x.idx,value:x.value,level:x.level,fieldId:x.fieldId,date:x.date}));
+    if(!payload.selected.length){toast('Выбери хотя бы одно действие');return}
+  }
   chatBusy=true;refresh();
   try{
-    const res=await fetch('/api/chat/confirm',{method:'POST',headers:syncHeaders(),body:JSON.stringify({proposalId:pid,reject:!!reject})});
+    const res=await fetch('/api/chat/confirm',{method:'POST',headers:syncHeaders(),body:JSON.stringify(payload)});
     const data=await res.json().catch(()=>({}));
     if(!res.ok){toast('Ошибка: '+(data.error||res.status));return}
     chatPending=null;
@@ -6213,6 +6405,11 @@ document.addEventListener('click',ev=>{
       break;
     case 'chat-ok': confirmChatProposal(false); break;
     case 'chat-no': confirmChatProposal(true); break;
+    case 'chat-prop-toggle': togglePropItem(Number(el.dataset.i)); break;
+    case 'chat-prop-habit': cyclePropHabit(Number(el.dataset.i)); break;
+    case 'chat-prop-mood': cyclePropMood(Number(el.dataset.i)); break;
+    case 'chat-prop-field': cyclePropField(Number(el.dataset.i)); break;
+    case 'chat-prop-date': cyclePropDate(Number(el.dataset.i)); break;
     case 'chat-daily': runChatDaily(); break;
     case 'chat-memory': openChatMemory(); break;
     case 'chat-import': openChatImport(); break;

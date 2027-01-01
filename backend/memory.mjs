@@ -69,7 +69,7 @@ const SPECIFIC_TOPIC_IDS = new Set(TOPICS.filter((t) => t.id !== 'auto').map((t)
 const TOPIC_RULES = [
   { id: 'отношения', re: /девушк|ссор|обид|подруг|ревн|отношен|вдво|люблю|разлук|скуч|подар|мам|сестр|семь|родител|расста|свидан|нежност|холод|конфликт/gi },
   { id: 'дом', re: /дом|комнат|квартир|ремонт|ков[её]р|стен[аыу]|постер|комод|мебел|кроват|перегородк|давыдков|диван|штор|плитк|обо[ий]|краск|свет|интерьер|уборк|кухн/gi },
-  { id: 'проекты', re: /astrosand|астросенд|проект|этап|доск|brainstorm|брейнсторм|фич|баг|сервер|бот|деплой|код|бэклог|иде[яюи]\s+для\s+прилож|память\s+ии/gi },
+  { id: 'проекты', re: /astrosand|астросенд|проект|этап|доск|brainstorm|брейнсторм|(?<![а-яёa-z])фич[аиуе]?(?![а-яёa-z])|(?<![а-яёa-z])баг(?:а|и|ов|е)?(?![а-яёa-z])|сервер|(?<![а-яёa-z])бот(?:а|у|ом|е|ы)?(?![а-яёa-z])|деплой|(?<![а-яёa-z])код(?:а|у|ом|е|ы)?(?![а-яёa-z])|бэклог|иде[яюи]\s+для\s+прилож|память\s+ии/gi },
   { id: 'блог', re: /рилс|блог|подписчик|просмотр|сценари|личный бренд|ролик|видео|монтаж|съемк|съёмк|обложк|кадр|контент|youtube|ютуб|инст|comfy|комфи|визуал|трек|музык/gi },
   { id: 'работа', re: /работ|арт.?актив|карьер|ваканс|резюме|уйти|увол|стажир|клиент|деньг|долг|кредит|финанс|зарплат|бюджет|подушк|накопл|страховк|сплит|аренд|рефинанс|оплат|заказчик/gi },
   { id: 'здоровье', re: /тревог|сдвг|фокус|концентр|ментал|депресс|выгор|апат|терап|психолог|сон|спат|ночь|режим|снюс|кур[ию]|алкогол|похмел|ежовик|привыч|бег|пробеж|йог|спорт|тело|изжог|желчн|перелом|зуб|болит|врач|здоров|устал/gi },
@@ -79,19 +79,21 @@ const TOPIC_RULES = [
 
 const NOISE_RE = /^(привет|хай|здравствуй|ку|тест(\s+(голоса|связи|микрофона|\d+))?|проверка(\s+(голоса|связи|микрофона))?|раз\s+два(\s+три)?|ок|окей|ладно|ясно|понял|понятно|ага|угу|да|нет|спс|спасибо|хорошо|отлично|норм|супер|круто|класс|ура|ой|хм|ммм)$/;
 
-export function detectTopic(text, fallbackTopic = 'общее') {
+export function detectTopics(text, fallbackTopic = 'общее', maxTopics = 2) {
   const s = String(text || '');
-  let bestId = '';
-  let bestScore = 0;
+  const hits = [];
   for (const r of TOPIC_RULES) {
     const m = s.match(r.re);
     const sc = m ? m.length : 0;
-    if (sc > bestScore) {
-      bestScore = sc;
-      bestId = r.id;
-    }
+    if (sc > 0) hits.push({ id: r.id, sc });
   }
-  return bestScore > 0 ? bestId : (fallbackTopic || 'общее');
+  if (!hits.length) return [fallbackTopic || 'общее'];
+  hits.sort((a, b) => b.sc - a.sc);
+  return hits.slice(0, Math.max(1, maxTopics)).map((h) => h.id);
+}
+
+export function detectTopic(text, fallbackTopic = 'общее') {
+  return detectTopics(text, fallbackTopic, 1)[0];
 }
 
 export function isNoiseMessage(text) {
@@ -236,7 +238,7 @@ export function createMemory(dataDir, todayFn = () => new Date().toISOString().s
     return 'общее';
   }
 
-  function getFocusedChat(activeTopic, limit = 10, maxAgeHours = 36) {
+  function getFocusedChat(activeTopicOrList, limit = 10, maxAgeHours = 36) {
     const rows = readChatRows();
     let start = 0;
     for (let i = rows.length - 1; i >= 0; i--) {
@@ -251,16 +253,23 @@ export function createMemory(dataDir, todayFn = () => new Date().toISOString().s
     ));
     if (!windowRows.length) return [];
 
+    const rawList = Array.isArray(activeTopicOrList) ? activeTopicOrList : [activeTopicOrList];
+    const activeSet = new Set(rawList.filter((tp) => tp && SPECIFIC_TOPIC_IDS.has(tp)));
     let filtered = [];
-    const tp = activeTopic && SPECIFIC_TOPIC_IDS.has(activeTopic) ? activeTopic : 'общее';
-    if (tp !== 'общее') {
+    if (activeSet.size > 0) {
+      const rowMatches = (r) => {
+        const rt = r.meta?.topic;
+        if (rt && activeSet.has(rt)) return true;
+        if (Array.isArray(r.meta?.topics) && r.meta.topics.some((t) => activeSet.has(t))) return true;
+        return false;
+      };
       const matchTimes = windowRows
-        .filter((r) => r.meta?.topic === tp)
+        .filter(rowMatches)
         .map((r) => Date.parse(r.ts || 0))
         .filter((t) => !Number.isNaN(t));
       filtered = windowRows.filter((r) => {
+        if (rowMatches(r)) return true;
         const rt = r.meta?.topic;
-        if (rt === tp) return true;
         if (!rt || rt === 'общее') {
           const ts = Date.parse(r.ts || 0);
           if (Number.isNaN(ts) || !matchTimes.length) return false;
@@ -282,24 +291,34 @@ export function createMemory(dataDir, todayFn = () => new Date().toISOString().s
     }));
   }
 
-  function getFocusedFoldersContext(activeTopic, userText, maxChars = 2800) {
+  function getFocusedFoldersContext(activeTopicOrList, userText, maxChars = 2800) {
     const folders = listFolders();
     const byTitle = (t) => folders.find((f) => String(f.meta.title || '').toLowerCase() === String(t).toLowerCase());
     const cleanLinks = (s) => String(s || '').replace(/\s*\[\[[^\]]+\]\]/g, '').trim();
     const ql = String(userText || '').toLowerCase();
     const emotionalOrChoice = /устал|бесит|бросит|забит|уйти|увол|накрыв|раздраж|ссор|обид|тревог|резк|застрял|не знаю|сомнев|выгор|огненн|переключ|опять|снова|долг|кредит|боюсь|стыд|тяжело|пусто|одинок|плохо|хуже|страш|ревн|злюсь|вымороз|задолбал|надоел/.test(ql);
 
+    const rawList = Array.isArray(activeTopicOrList) ? activeTopicOrList : [activeTopicOrList];
+    const activeTopics = [...new Set(rawList.filter(Boolean))];
+    const specificActive = activeTopics.filter((id) => SPECIFIC_TOPIC_IDS.has(id));
+
     const targetTitles = [];
     const pushTitle = (t) => {
-      if (t && !targetTitles.some((x) => x.toLowerCase() === t.toLowerCase())) targetTitles.push(t);
+      if (t && !targetTitles.some((x) => x.toLowerCase() === t.toLowerCase()) && targetTitles.length < 4) {
+        targetTitles.push(t);
+      }
     };
 
-    const topicDef = TOPICS.find((t) => t.id === activeTopic);
-    if (topicDef?.folders?.length) topicDef.folders.forEach(pushTitle);
-    const detected = detectTopic(userText, '');
-    if (activeTopic === 'общее' && detected && detected !== activeTopic) {
-      const secDef = TOPICS.find((t) => t.id === detected);
-      if (secDef?.folders?.length) pushTitle(secDef.folders[0]);
+    for (const tpId of specificActive) {
+      const topicDef = TOPICS.find((t) => t.id === tpId);
+      if (topicDef?.folders?.length) topicDef.folders.forEach(pushTitle);
+    }
+    if (!specificActive.length) {
+      const detectedList = detectTopics(userText, '', 2);
+      for (const det of detectedList) {
+        const secDef = TOPICS.find((t) => t.id === det);
+        if (secDef?.folders?.length) pushTitle(secDef.folders[0]);
+      }
     }
 
     const blocks = [];
@@ -317,14 +336,18 @@ export function createMemory(dataDir, todayFn = () => new Date().toISOString().s
     const prof = byTitle('Профиль');
     if (prof?.summary) addBlock('Профиль', prof.summary, 260);
 
+    const many = targetTitles.length > 2;
+    const sumCap = many ? 260 : 350;
+    const notesCap = many ? 480 : 650;
+    const totalCap = many ? 750 : 1050;
     for (const nm of targetTitles) {
       const f = byTitle(nm);
       if (!f) continue;
-      const sumPart = f.summary ? cleanLinks(f.summary).slice(0, 350) : '';
+      const sumPart = f.summary ? cleanLinks(f.summary).slice(0, sumCap) : '';
       const notesClean = f.notes ? cleanLinks(f.notes) : '';
-      const notesPart = notesClean.length > 650 ? ('… ' + notesClean.slice(-650)) : notesClean;
+      const notesPart = notesClean.length > notesCap ? ('… ' + notesClean.slice(-notesCap)) : notesClean;
       const combined = [sumPart, notesPart ? `Заметки:\n${notesPart}` : ''].filter(Boolean).join('\n');
-      if (combined) addBlock(f.meta.title || nm, combined, 1050);
+      if (combined) addBlock(f.meta.title || nm, combined, totalCap);
     }
 
     if (emotionalOrChoice) {
@@ -659,6 +682,7 @@ export function createMemory(dataDir, todayFn = () => new Date().toISOString().s
     archiveDir,
     TOPICS,
     detectTopic,
+    detectTopics,
     isNoiseMessage,
     readFolder,
     writeFolder,

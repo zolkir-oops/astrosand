@@ -18,6 +18,16 @@ function safeDate(val, fallback) {
   return typeof val === 'string' && ISO_DATE_RE.test(val) ? val : fallback;
 }
 
+function shiftIsoDate(isoDate, deltaDays) {
+  const m = String(isoDate || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return isoDate;
+  const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + deltaDays));
+  const y = dt.getUTCFullYear();
+  const mo = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const da = String(dt.getUTCDate()).padStart(2, '0');
+  return `${y}-${mo}-${da}`;
+}
+
 export function createCompanion({
   memory,
   callAI,
@@ -112,17 +122,20 @@ export function createCompanion({
     };
   }
 
-  async function replyLive(text, ctx, activeTopic = 'общее') {
+  async function replyLive(text, ctx, activeTopicOrList = 'общее') {
     const lowMoodNote = ctx.todayMood !== null && ctx.todayMood <= 1
       ? 'Сегодня у пользователя тяжёлое/подавленное состояние — НЕ давай советов и НЕ предлагай задачи, просто будь рядом по-человечески.'
       : '';
     const topicsList = Array.isArray(memory.TOPICS) ? memory.TOPICS : [];
-    const topicMeta = topicsList.find((t) => t.id === activeTopic) || { id: 'общее', label: 'Общее', tracker: true };
+    const activeList = (Array.isArray(activeTopicOrList) ? activeTopicOrList : [activeTopicOrList]).filter(Boolean);
+    const activeTopics = activeList.length ? activeList : ['общее'];
+    const topicMetas = activeTopics.map((id) => topicsList.find((t) => t.id === id) || { id: 'общее', label: 'Общее', tracker: true });
+    const topicLabelStr = topicMetas.map((m) => m.label).join(' + ');
     const focusCtx = memory.getFocusedFoldersContext
-      ? memory.getFocusedFoldersContext(activeTopic, text, 2800)
+      ? memory.getFocusedFoldersContext(activeTopics, text, 2800)
       : { focusedBlock: memory.getRelevantFolderNotes ? memory.getRelevantFolderNotes(text, 2400) : '', otherTitles: [] };
     const memoryBlock = focusCtx.focusedBlock
-      ? `\nФокусная память по теме (${topicMeta.label}):\n${focusCtx.focusedBlock}\n`
+      ? `\nФокусная память по теме (${topicLabelStr}):\n${focusCtx.focusedBlock}\n`
       : '';
     const otherBlock = focusCtx.otherTitles?.length
       ? `\nОстальные папки (не трогай без запроса): ${focusCtx.otherTitles.join(', ')}\n`
@@ -140,7 +153,7 @@ export function createCompanion({
       '- Не тащи прошлое в обычный разговор; доставай его только при реальном повторе или импульсивном шаге.',
     ].join('\n');
     const mentionsTracker = /задач|дел|привыч|цел|проект|этап|доск|трекер|напомн|сегодня/i.test(text);
-    const includeFullTracker = topicMeta.tracker !== false || mentionsTracker;
+    const includeFullTracker = topicMetas.some((m) => m.tracker !== false) || mentionsTracker;
     const trackerBlock = includeFullTracker
       ? `Текущий трекер:
 - Сферы: ${ctx.spheres.map((s) => s.name).join(', ') || 'нет'}
@@ -157,15 +170,16 @@ export function createCompanion({
     const system = `Сегодня: ${ctx.date}. ${lowMoodNote}
 Правила общения (из Правила ИИ.md):
 ${toneBlock}
-Текущий фокус диалога: ${topicMeta.label} (${activeTopic}). Держи фокус СТРОГО на этой теме. Не приплетай посторонние сферы, старые незавершённые дела или другие папки памяти, если Кирилл сам о них не заговорил.
+Текущий фокус диалога: ${topicLabelStr} (${activeTopics.join(', ')}). Держи фокус СТРОГО на этой теме. Не приплетай посторонние сферы, старые незавершённые дела или другие папки памяти, если Кирилл сам о них не заговорил.
 Ты полноценный агент внутри ASTROSAND: ты можешь создавать и менять задачи, события, привычки, направления, проекты, этапы, заметки проектов, цели, настроение, доски Brainstorm и обновлять папки памяти — для любых изменений снизу под твоим ответом автоматически появится карточка подтверждения.
 НЕ говори «я не умею менять трекер» и НЕ раскладывай обычные мысли в категории «Мысли / Заряжает / Благодарности». Если пользователь попросил действие в приложении — кратко подтверди, что подготовил его, и скажи нажать подтверждение ниже.
+Если пользователь назвал новые дела/планы, но не указал, на сегодня они или на завтра — в конце ответа кратко спроси, на какой день их поставить (сегодня, завтра или потом), чтобы он мог выбрать прямо в карточке ниже.
 Если в памяти ниже есть похожая прошлая ситуация или принятое решение — подсвети это естественно, без канцелярита и фраз «по данным из архива».
 ${memoryBlock}${otherBlock}${archiveBlock}
 ${trackerBlock}`;
 
     const history = memory.getFocusedChat
-      ? memory.getFocusedChat(activeTopic, 10, 36)
+      ? memory.getFocusedChat(activeTopics, 10, 36)
       : memory.getRecentChat(14, 7);
     const messages = [...history, { role: 'user', content: text }];
     let out = await callAI({
@@ -188,7 +202,9 @@ ${trackerBlock}`;
   }
 
   async function extractBackground(text, ctx) {
-    const system = `Ты тихий фоновый агент-парсер ASTROSAND. Сегодня: ${ctx.date}.
+    const yesterday = shiftIsoDate(ctx.date, -1);
+    const tomorrow = shiftIsoDate(ctx.date, 1);
+    const system = `Ты тихий фоновый агент-парсер ASTROSAND. Сегодня: ${ctx.date}. Вчера: ${yesterday}. Завтра: ${tomorrow}.
 Определи, попросил ли пользователь выполнить конкретные действия в приложении или сообщил о факте (выполненная задача/привычка, случившееся событие, самочувствие, прогресс по цели).
 Верни СТРОГО JSON без markdown:
 {
@@ -202,7 +218,7 @@ ${trackerBlock}`;
 3. {"type":"move_task","taskId":"id из openTasks","fieldId":"today|later|someday|null","date":"YYYY-MM-DD|null","projectId":"id|null","stageId":"id|null"}
 4. {"type":"delete_task","taskId":"id из openTasks"}
 5. {"type":"add_event","text":"уже сделанное событие","sphereId":"id|null","date":"YYYY-MM-DD|null"}
-6. {"type":"toggle_habit","habitId":"id из habits","done":true,"date":"YYYY-MM-DD|null"}
+6. {"type":"toggle_habit","habitId":"id из habits","value":1|0.5|0,"date":"YYYY-MM-DD|null"} (1=полностью сделал, 0.5=половина/немного, 0=снять отметку)
 7. {"type":"add_habit","name":"название","sphereId":"id|null"}
 8. {"type":"set_mood","level":0|1|2|3,"date":"YYYY-MM-DD|null"} (0=ужас, 1=чуть плохо, 2=чуть хорошо, 3=очень хорошо)
 9. {"type":"add_direction","name":"название","sphereIds":["id"]}
@@ -219,6 +235,12 @@ ${trackerBlock}`;
 - Для обычного разговора, размышлений, вопросов, жалоб или спокойного вечера БЕЗ явного действия/факта возвращай "actions": []. НЕ создавай задачи из проходных мыслей!
 - НЕ раскладывай слова в «Мысли/Заряжает/Благодарности».
 - Отрицания («не делал», «передумал», «пока не надо») игнорируй.
+- СТРОГО для "complete_task": возвращай ТОЛЬКО если пользователь ЯВНО назвал саму суть этой конкретной задачи в текущем сообщении (например, «сделал X», «съездил в X»). НИКОГДА не закрывай задачу по косвенному совпадению (например, «гулял с девушкой» НЕ закрывает задачу «Съездил в Бургерную с девушкой»!).
+- Распределение по датам:
+  * Планы на завтра («завтра на подработку», «завтра созвон») → add_task с "fieldId":"later","date":"${tomorrow}".
+  * Прошедшее за вчера («вчера сделал йогу», «вчера было тяжело») → "date":"${yesterday}".
+  * На сегодня → "fieldId":"today","date":"${ctx.date}".
+  * Если день для нового дела не указан → ставь "fieldId":"today","date":"${ctx.date}" (пользователь поправит в карточке).
 - В "update_memory" используй ТОЛЬКО точные названия из списка existingFolders (не придумывай новые папки!). Пиши туда только если пользователь явно попросил запомнить/обновить папку.
 - signals: ignite/resist/switch — только если реально прозвучал сильный драйвер, иначе [].
 
@@ -241,7 +263,59 @@ existingFolders: ${JSON.stringify(ctx.folderTitles)}`;
     return (folderTitles || []).find((t) => String(t).toLowerCase() === q) || null;
   }
 
-  function sanitizeAction(raw, ctx) {
+  const GENERIC_TASK_STEMS = [
+    'девушк', 'парн', 'друз', 'сегодн', 'вчера', 'завтра', 'утром', 'вечером',
+    'дома', 'работ', 'сдела', 'съезд', 'сходи', 'пошел', 'пошла', 'пойти',
+    'купи', 'надо', 'нужно', 'просто', 'очень', 'после', 'перед', 'вмест',
+    'вдво', 'немног', 'чуть', 'дело', 'дела', 'задач',
+  ];
+
+  function taskMatchesUserText(taskText, userText) {
+    const norm = (s) => String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/[^a-zа-я0-9]+/gi, ' ').trim();
+    const uNorm = norm(userText);
+    if (!uNorm) return true;
+    const tWords = norm(taskText).split(' ').filter((w) => w.length >= 4);
+    const specific = tWords.filter((w) => !GENERIC_TASK_STEMS.some((g) => w.startsWith(g)));
+    if (!specific.length) return false;
+    return specific.some((w) => {
+      const stemLen = w.length >= 6 ? 5 : 4;
+      const stem = w.slice(0, stemLen);
+      return uNorm.includes(stem);
+    });
+  }
+
+  function dateTag(dt, today) {
+    if (!dt || dt === today) return 'сегодня';
+    if (dt === shiftIsoDate(today, -1)) return 'вчера';
+    if (dt === shiftIsoDate(today, 1)) return 'завтра';
+    return dt;
+  }
+
+  function taskLabel(text, fieldId, date, done, spLbl, today) {
+    const sp = spLbl || '';
+    if (done) return `Событие (+1${date && date !== today ? ' · ' + dateTag(date, today) : ''}): ${text}${sp}`;
+    if (fieldId === 'today') return `Задача (сегодня): ${text}${sp}`;
+    if (date && date === shiftIsoDate(today, 1)) return `Задача (завтра): ${text}${sp}`;
+    if (fieldId === 'later') return `Задача (потом${date ? ' · ' + date : ''}): ${text}${sp}`;
+    return `Задача (когда-нибудь): ${text}${sp}`;
+  }
+
+  function habitLabel(name, val, dt, today) {
+    const suffix = dt && today && dt !== today ? ` (${dateTag(dt, today)})` : '';
+    if (val >= 1) return `Привычка «${name}» ✓${suffix}`;
+    if (val === 0.5) return `Привычка «${name}» ½${suffix}`;
+    return `Снять привычку «${name}»${suffix}`;
+  }
+
+  function moodLabel(level, dt, today) {
+    return `Самочувствие (${dateTag(dt || today, today)}): ${MLAB[level]}`;
+  }
+
+  function eventLabel(text, spLbl, dt, today) {
+    return `Событие (+1${dt && dt !== today ? ' · ' + dateTag(dt, today) : ''}): ${text}${spLbl || ''}`;
+  }
+
+  function sanitizeAction(raw, ctx, userText = '') {
     if (!raw || typeof raw !== 'object') return null;
     const type = String(raw.type || '').trim();
     const validSp = new Set(ctx.spheres.map((s) => s.id));
@@ -267,13 +341,17 @@ existingFolders: ${JSON.stringify(ctx.folderTitles)}`;
         const done = Boolean(raw.done);
         const spLbl = sphereId ? ` (${spById[sphereId]})` : '';
         return {
-          type, text, sphereId, fieldId, date, time, projectId, stageId, done,
-          label: done ? `Событие (+1): ${text}${spLbl}` : `Задача (${FIELD_LAB[fieldId]}): ${text}${spLbl}`,
+          type, text, sphereId, sphereLabel: spLbl, fieldId, date, time, projectId, stageId, done,
+          label: taskLabel(text, fieldId, date, done, spLbl, d),
         };
       }
       case 'complete_task': {
         const t = tById[raw.taskId];
         if (!t) return null;
+        if (userText && !taskMatchesUserText(t.text, userText)) {
+          console.log(`[companion] dropped indirect complete_task: "${t.text}"`);
+          return null;
+        }
         return { type, taskId: t.id, label: `Выполнено дело: «${t.text}»` };
       }
       case 'move_task': {
@@ -301,14 +379,16 @@ existingFolders: ${JSON.stringify(ctx.folderTitles)}`;
         const sphereId = pickSp(raw.sphereId) || ctx.spheres[0]?.id || null;
         const date = safeDate(raw.date, d);
         const spLbl = sphereId ? ` (${spById[sphereId]})` : '';
-        return { type, text, sphereId, date, label: `Событие (+1): ${text}${spLbl}` };
+        return { type, text, sphereId, sphereLabel: spLbl, date, label: eventLabel(text, spLbl, date, d) };
       }
       case 'toggle_habit': {
         const h = hById[raw.habitId];
         if (!h) return null;
-        const done = raw.done !== false;
+        let value = 1;
+        if (raw.value === 0.5 || raw.value === '0.5') value = 0.5;
+        else if (raw.value === 0 || raw.value === '0' || raw.done === false) value = 0;
         const date = safeDate(raw.date, d);
-        return { type, habitId: h.id, done, date, label: done ? `Отметить привычку «${h.name}» ✓` : `Снять отметку привычки «${h.name}»` };
+        return { type, habitId: h.id, habitName: h.name, value, done: value > 0, date, label: habitLabel(h.name, value, date, d) };
       }
       case 'add_habit': {
         const name = String(raw.name || '').trim().slice(0, 60);
@@ -320,7 +400,7 @@ existingFolders: ${JSON.stringify(ctx.folderTitles)}`;
         const level = Number(raw.level);
         if (![0, 1, 2, 3].includes(level)) return null;
         const date = safeDate(raw.date, d);
-        return { type, level, date, label: `Самочувствие (${date === d ? 'сегодня' : date}): ${MLAB[level]}` };
+        return { type, level, date, label: moodLabel(level, date, d) };
       }
       case 'add_direction': {
         const name = String(raw.name || '').trim().slice(0, 30);
@@ -403,9 +483,9 @@ existingFolders: ${JSON.stringify(ctx.folderTitles)}`;
     }
   }
 
-  function buildProposal(parsed, ctx, storeFile) {
+  function buildProposal(parsed, ctx, storeFile, userText = '') {
     const rawActions = Array.isArray(parsed?.actions) ? parsed.actions : [];
-    const actions = rawActions.map((a) => sanitizeAction(a, ctx)).filter(Boolean);
+    const actions = rawActions.map((a) => sanitizeAction(a, ctx, userText)).filter(Boolean);
     if (!actions.length) return null;
     const id = uid();
     const prop = {
@@ -421,6 +501,34 @@ existingFolders: ${JSON.stringify(ctx.folderTitles)}`;
     return prop;
   }
 
+  function serializeProposal(pidOrProp) {
+    const p = typeof pidOrProp === 'string' ? PENDING.get(pidOrProp) : pidOrProp;
+    if (!p) return null;
+    return {
+      id: p.id,
+      date: p.date,
+      yesterday: shiftIsoDate(p.date, -1),
+      tomorrow: shiftIsoDate(p.date, 1),
+      count: p.count,
+      preview: p.items.map((line) => `• ${line}`).join('\n'),
+      items: p.items,
+      actions: p.actions.map((a, idx) => ({
+        idx,
+        type: a.type,
+        label: a.label,
+        value: a.type === 'toggle_habit' ? (a.value !== undefined ? a.value : (a.done ? 1 : 0)) : undefined,
+        level: a.type === 'set_mood' ? a.level : undefined,
+        fieldId: a.type === 'add_task' ? a.fieldId : undefined,
+        done: a.type === 'add_task' ? a.done : undefined,
+        habitName: a.habitName || undefined,
+        sphereLabel: a.sphereLabel || undefined,
+        text: a.text || undefined,
+        date: a.type === 'add_task' ? (a.date || null) : (a.date || p.date),
+        isToday: (a.date || p.date) === p.date,
+      })),
+    };
+  }
+
   function formatProposal(pid) {
     const p = PENDING.get(pid);
     if (!p) return null;
@@ -431,12 +539,7 @@ existingFolders: ${JSON.stringify(ctx.folderTitles)}`;
     if (!PENDING.size) return null;
     const last = [...PENDING.values()].pop();
     if (!last) return null;
-    return {
-      id: last.id,
-      count: last.count,
-      preview: last.items.map((line) => `• ${line}`).join('\n'),
-      items: last.items,
-    };
+    return serializeProposal(last);
   }
 
   function executeAction(act, store, d) {
@@ -538,11 +641,15 @@ existingFolders: ${JSON.stringify(ctx.folderTitles)}`;
         if (!h) return null;
         if (!h.log) h.log = {};
         const dt = act.date || d;
-        if (act.done) {
+        const val = act.value !== undefined ? Number(act.value) : (act.done ? 1 : 0);
+        if (val >= 1) {
           h.log[dt] = 1;
           if (h.sphereId && !tr.events.some((e) => e.ref === `h:${h.id}:${dt}`)) {
             tr.events.push({ id: uid(), date: dt, sphereId: h.sphereId, kind: 'habit', ref: `h:${h.id}:${dt}` });
           }
+        } else if (val === 0.5) {
+          h.log[dt] = 0.5;
+          tr.events = tr.events.filter((e) => e.ref !== `h:${h.id}:${dt}`);
         } else {
           delete h.log[dt];
           tr.events = tr.events.filter((e) => e.ref !== `h:${h.id}:${dt}`);
@@ -678,12 +785,60 @@ existingFolders: ${JSON.stringify(ctx.folderTitles)}`;
     }
   }
 
-  function confirmProposal(pid) {
+  function confirmProposal(pid, opts = {}) {
     const p = PENDING.get(pid);
     if (!p) return { ok: false, message: 'Предложение устарело.' };
     const store = loadStore(p.storeFile);
     const saved = [];
-    for (const act of p.actions) {
+    let toRun = p.actions;
+    if (Array.isArray(opts?.selected)) {
+      toRun = [];
+      const seen = new Set();
+      for (const item of opts.selected) {
+        const isObj = item && typeof item === 'object';
+        const idx = Number(isObj ? item.idx : item);
+        if (!Number.isInteger(idx) || idx < 0 || idx >= p.actions.length || seen.has(idx)) continue;
+        seen.add(idx);
+        const act = { ...p.actions[idx] };
+        if (isObj) {
+          if (act.type === 'toggle_habit') {
+            if (item.date !== undefined && ISO_DATE_RE.test(String(item.date))) act.date = String(item.date);
+            if (item.value !== undefined) {
+              const nv = Number(item.value);
+              if ([0, 0.5, 1].includes(nv)) {
+                act.value = nv;
+                act.done = nv > 0;
+              }
+            }
+            act.label = habitLabel(act.habitName || 'привычка', act.value !== undefined ? act.value : (act.done ? 1 : 0), act.date || p.date, p.date);
+          }
+          if (act.type === 'set_mood') {
+            if (item.date !== undefined && ISO_DATE_RE.test(String(item.date))) act.date = String(item.date);
+            if (item.level !== undefined) {
+              const nl = Number(item.level);
+              if ([0, 1, 2, 3].includes(nl)) act.level = nl;
+            }
+            act.label = moodLabel(act.level, act.date || p.date, p.date);
+          }
+          if (act.type === 'add_event') {
+            if (item.date !== undefined && ISO_DATE_RE.test(String(item.date))) act.date = String(item.date);
+            act.label = eventLabel(act.text, act.sphereLabel, act.date || p.date, p.date);
+          }
+          if (act.type === 'add_task' && !act.done) {
+            if (['today', 'later', 'someday'].includes(item.fieldId)) act.fieldId = item.fieldId;
+            if (Object.prototype.hasOwnProperty.call(item, 'date')) {
+              if (item.date === null || item.date === '') act.date = null;
+              else if (ISO_DATE_RE.test(String(item.date))) act.date = String(item.date);
+            } else if (act.fieldId === 'today' && !act.date) {
+              act.date = p.date;
+            }
+            act.label = taskLabel(act.text, act.fieldId, act.date, act.done, act.sphereLabel, p.date);
+          }
+        }
+        toRun.push(act);
+      }
+    }
+    for (const act of toRun) {
       const doneLbl = executeAction(act, store, p.date);
       if (doneLbl) saved.push(`✓ ${doneLbl}`);
     }
@@ -692,7 +847,7 @@ existingFolders: ${JSON.stringify(ctx.folderTitles)}`;
     return {
       ok: true,
       saved,
-      message: saved.length ? `Выполнил:\n${saved.join('\n')}` : 'Нечего применять (элементы уже изменились).',
+      message: saved.length ? `Выполнил:\n${saved.join('\n')}` : 'Ничего не выбрано для применения.',
     };
   }
 
@@ -709,24 +864,30 @@ existingFolders: ${JSON.stringify(ctx.folderTitles)}`;
     const validIds = (Array.isArray(memory.TOPICS) ? memory.TOPICS : [])
       .filter((t) => t.id !== 'auto')
       .map((t) => t.id);
-    let activeTopic;
+    let activeTopics;
     if (validIds.includes(pinned)) {
-      activeTopic = pinned;
+      activeTopics = [pinned];
     } else {
       const prevTopic = memory.getLastActiveTopic ? memory.getLastActiveTopic(45) : 'общее';
-      activeTopic = memory.detectTopic ? memory.detectTopic(clean, prevTopic) : 'общее';
+      activeTopics = memory.detectTopics
+        ? memory.detectTopics(clean, prevTopic, 2)
+        : [memory.detectTopic ? memory.detectTopic(clean, prevTopic) : 'общее'];
     }
+    const primaryTopic = activeTopics[0] || 'общее';
     const [reply, bg] = await Promise.all([
-      replyLive(clean, ctx, activeTopic),
+      replyLive(clean, ctx, activeTopics),
       extractBackground(clean, ctx).catch((e) => { console.warn('[companion] bg err:', e.message); return null; }),
     ]);
-    memory.appendChat('user', clean, { topic: activeTopic });
-    memory.appendChat('assistant', reply, { topic: activeTopic });
+    const metaTag = activeTopics.length > 1
+      ? { topic: primaryTopic, topics: activeTopics }
+      : { topic: primaryTopic };
+    memory.appendChat('user', clean, metaTag);
+    memory.appendChat('assistant', reply, metaTag);
     if (bg) {
       (Array.isArray(bg.signals) ? bg.signals : []).forEach((s) => memory.appendSignal(s?.type, s?.text, s?.topic));
     }
-    const prop = bg ? buildProposal(bg, ctx, storeFile) : null;
-    return { reply, proposal: prop, updatedFolders: [], topic: activeTopic };
+    const prop = bg ? buildProposal(bg, ctx, storeFile, clean) : null;
+    return { reply, proposal: prop, updatedFolders: [], topic: primaryTopic, topics: activeTopics };
   }
 
   async function summarizeDay(storeFile) {
@@ -850,5 +1011,5 @@ ${hintFolder ? `Если текст про одну тему, используй
     return { ok: true, count: saved.length, folders: saved.map((f) => ({ title: f.meta.title, status: f.meta.status })) };
   }
 
-  return { handleMessage, formatProposal, getLatestPending, confirmProposal, rejectProposal, summarizeDay, importContext };
+  return { handleMessage, formatProposal, serializeProposal, getLatestPending, confirmProposal, rejectProposal, summarizeDay, importContext, _taskMatchesUserText: taskMatchesUserText };
 }
