@@ -38,18 +38,82 @@ export const TEST_MODE =
   typeof window !== 'undefined' &&
   new URLSearchParams(window.location.search).get('test') === '1';
 const KEY = TEST_MODE ? 'brainstorm-v1-test' : 'brainstorm-v1';
+const META_KEY = KEY + '-meta';
+const IDB_NAME = 'astrosand-brainstorm-idb';
+const IDB_STORE = 'kv';
+const LOCALSTORAGE_SAFE_LIMIT = 1_800_000;
 const SYNC_TOK_KEY = 'astrosand-sync-token';
 const INBOX_FOLDER_ID = 'inbox-folder';
 const INBOX_BOARD_ID = 'inbox-board';
 
-const uid = () =>
-  Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
+function openIDB(): Promise<IDBDatabase | null> {
+  return new Promise((resolve) => {
+    try {
+      if (typeof indexedDB === 'undefined') { resolve(null); return; }
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        try {
+          if (!req.result.objectStoreNames.contains(IDB_STORE)) {
+            req.result.createObjectStore(IDB_STORE);
+          }
+        } catch { /* ignore */ }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+      req.onblocked = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function idbGet<T>(key: string): Promise<T | null> {
+  const idb = await openIDB();
+  if (!idb) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = idb.transaction(IDB_STORE, 'readonly');
+      const req = tx.objectStore(IDB_STORE).get(key);
+      req.onsuccess = () => resolve((req.result as T) ?? null);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function idbSet(key: string, val: unknown): Promise<boolean> {
+  const idb = await openIDB();
+  if (!idb) return false;
+  return new Promise((resolve) => {
+    try {
+      const tx = idb.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).put(val, key);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+function stripScenes(data: DB): DB {
+  return {
+    v: 1,
+    folders: (data.folders || []).slice(),
+    boards: (data.boards || []).map((b) => ({ ...b, scene: null })),
+  };
+}
 
 let db: DB | null = null;
 let syncTimer: number | null = null;
 let syncBusy = false;
+let hydratePromise: Promise<boolean> | null = null;
 const deletedFolders = new Set<string>();
 const deletedBoards = new Set<string>();
+
+const uid = () =>
+  Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4);
 
 function syncHeaders(): Record<string, string> {
   const h: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -77,7 +141,10 @@ function mergeDB(local: DB, remote: DB): { merged: DB; localAhead: boolean } {
     if (!old) { bMap.set(b.id, b); localAhead = true; continue; }
     const tLoc = Date.parse(b.updatedAt || '') || 0;
     const tRem = Date.parse(old.updatedAt || '') || 0;
-    if (tLoc > tRem || (tLoc === tRem && b.scene && !old.scene)) {
+    if (tLoc > tRem) {
+      bMap.set(b.id, (!b.scene && old.scene) ? { ...b, scene: old.scene } : b);
+      if (b.scene || !old.scene) localAhead = true;
+    } else if (tLoc === tRem && b.scene && !old.scene) {
       bMap.set(b.id, b);
       localAhead = true;
     }
@@ -90,14 +157,46 @@ function mergeDB(local: DB, remote: DB): { merged: DB; localAhead: boolean } {
 
 function writeLocalOnly() {
   if (!db) return;
+  void idbSet(KEY, db);
   try {
-    localStorage.setItem(KEY, JSON.stringify(db));
+    localStorage.setItem(META_KEY, JSON.stringify(stripScenes(db)));
+  } catch { /* ignore */ }
+  try {
+    const raw = JSON.stringify(db);
+    if (raw.length <= LOCALSTORAGE_SAFE_LIMIT) {
+      localStorage.setItem(KEY, raw);
+    }
   } catch {
-    /* переполнение localStorage — данные всё равно уйдут на сервер из памяти */
+    /* переполнение localStorage — полная версия хранится в IndexedDB и на сервере */
   }
 }
 
-export type SyncEvent = { ok: boolean; status?: number; uploaded?: boolean };
+export function hydrateLocal(onUpdate?: () => void): Promise<boolean> {
+  if (typeof window === 'undefined') return Promise.resolve(false);
+  if (hydratePromise) {
+    return hydratePromise.then((ok) => {
+      if (ok) onUpdate?.();
+      return ok;
+    });
+  }
+  hydratePromise = (async () => {
+    const stored = await idbGet<DB>(KEY);
+    if (stored && stored.v === 1 && Array.isArray(stored.boards) && Array.isArray(stored.folders)) {
+      const cur = load();
+      const { merged } = mergeDB(cur, stored);
+      db = merged;
+      try {
+        localStorage.setItem(META_KEY, JSON.stringify(stripScenes(db)));
+      } catch { /* ignore */ }
+      onUpdate?.();
+      return true;
+    }
+    return false;
+  })();
+  return hydratePromise;
+}
+
+export type SyncEvent = { ok: boolean; status?: number; uploaded?: boolean; syncing?: boolean };
 let syncListener: ((ev: SyncEvent) => void) | null = null;
 export function setSyncListener(fn: ((ev: SyncEvent) => void) | null) {
   syncListener = fn;
@@ -193,10 +292,14 @@ function scheduleRemotePush() {
 export async function syncFromServer(onUpdate?: () => void): Promise<boolean> {
   if (TEST_MODE || syncBusy || typeof window === 'undefined') return false;
   syncBusy = true;
+  syncListener?.({ ok: true, syncing: true });
+  let failed = false;
   try {
+    await hydrateLocal(onUpdate);
     const res = await fetch('/api/brainstorm', { headers: syncHeaders(), cache: 'no-store' });
     if (!res.ok) {
-      syncListener?.({ ok: false, status: res.status });
+      failed = true;
+      syncListener?.({ ok: false, status: res.status, syncing: false });
       return false;
     }
     const data = await res.json();
@@ -212,8 +315,13 @@ export async function syncFromServer(onUpdate?: () => void): Promise<boolean> {
     } else if (local.boards.length > 1 || local.folders.length > 1) {
       await flushRemote(true);
     }
-  } catch { /* offline */ }
-  finally { syncBusy = false; }
+  } catch {
+    failed = true;
+    syncListener?.({ ok: false, status: 0, syncing: false });
+  } finally {
+    syncBusy = false;
+    if (!failed) syncListener?.({ ok: true, syncing: false });
+  }
   return false;
 }
 

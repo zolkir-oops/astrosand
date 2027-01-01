@@ -797,7 +797,12 @@ function mergeBrainLocal(loc,rem){
     const old=bMap.get(b.id);
     if(!old){bMap.set(b.id,b);ahead=true;return}
     const tl=Date.parse(b.updatedAt||'')||0,tr=Date.parse(old.updatedAt||'')||0;
-    if(tl>tr||(tl===tr&&b.scene&&!old.scene)){bMap.set(b.id,b);ahead=true}
+    if(tl>tr){
+      bMap.set(b.id,(!b.scene&&old.scene)?Object.assign({},b,{scene:old.scene}):b);
+      if(b.scene||!old.scene)ahead=true;
+    }else if(tl===tr&&b.scene&&!old.scene){
+      bMap.set(b.id,b);ahead=true;
+    }
   });
   return {merged:{v:1,folders:[...fMap.values()],boards:[...bMap.values()]},ahead};
 }
@@ -817,7 +822,11 @@ async function pullRemoteState(silent){
       if(hasRemB||(locB&&locB.v===1&&Array.isArray(locB.boards)&&locB.boards.length)){
         const remB=hasRemB?data.brainstorm:{v:1,folders:[],boards:[]};
         const {merged,ahead}=mergeBrainLocal(locB,remB);
-        try{localStorage.setItem(BRAIN_KEY,JSON.stringify(merged))}catch(e){}
+        saveBrainMeta(merged);
+        try{
+          const rawM=JSON.stringify(merged);
+          if(rawM.length<=1800000)localStorage.setItem(BRAIN_KEY,rawM);
+        }catch(e){}
         if(ahead)setTimeout(()=>pushRemoteState(),100);
       }
       if(syncFromStorage())refresh();
@@ -3195,7 +3204,7 @@ function brainAppUrl(params){
 function viewBrain(){
   // Нативный экран Brainstorm внутри ASTROSAND: открывает холст на весь экран без iframe
   // (100% стабильно в iOS Telegram Mini App и с общим localStorage).
-  const db=brainLoad();
+  const db=brainLoadMeta();
   const folders=(db.folders||[]);
   const boards=(db.boards||[]).filter(b=>!b.archivedAt);
   let h='<div class="fr"><div class="pghd"><span class="pt">BRAINSTORM</span><span class="pd">папки и доски</span></div>'+
@@ -4627,7 +4636,29 @@ function taskToStageModal(tid,after){
 }
 /* ---------- отправка в Brainstorm (localStorage brainstorm-v1) ---------- */
 const BRAIN_KEY=TEST_MODE?'brainstorm-v1-test':'brainstorm-v1';
+const BRAIN_META_KEY=BRAIN_KEY+'-meta';
 const B62='0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+function stripBrainScenes(d){
+  return {v:1,folders:(d&&Array.isArray(d.folders)?d.folders:[]),boards:(d&&Array.isArray(d.boards)?d.boards:[]).map(b=>Object.assign({},b,{scene:null}))};
+}
+function saveBrainMeta(d){
+  if(!d||d.v!==1)return;
+  try{localStorage.setItem(BRAIN_META_KEY,JSON.stringify(stripBrainScenes(d)))}catch(e){}
+}
+function brainLoadMeta(){
+  let full=null,meta=null;
+  try{const r=localStorage.getItem(BRAIN_KEY);if(r){const p=JSON.parse(r);if(p&&p.v===1&&Array.isArray(p.boards))full=p}}catch(e){}
+  try{const r=localStorage.getItem(BRAIN_META_KEY);if(r){const p=JSON.parse(r);if(p&&p.v===1&&Array.isArray(p.boards))meta=p}}catch(e){}
+  if(full&&meta){
+    const {merged}=mergeBrainLocal(full,meta);
+    return merged;
+  }
+  if(meta)return meta;
+  if(full)return full;
+  const nowIso=new Date().toISOString();
+  return {v:1,folders:[{id:'inbox-folder',name:'Входящие',system:true,createdAt:nowIso}],
+    boards:[{id:'inbox-board',folderId:'inbox-folder',name:'Входящие',createdAt:nowIso,updatedAt:nowIso,archivedAt:null,scene:null}]};
+}
 function brainLoad(){
   try{
     const raw=localStorage.getItem(BRAIN_KEY);

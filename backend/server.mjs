@@ -1631,7 +1631,7 @@ function mergeBrainstorm(prev, next) {
     if (!old) { bMap.set(b.id, b); continue; }
     const tNew = Date.parse(b.updatedAt || '') || 0;
     const tOld = Date.parse(old.updatedAt || '') || 0;
-    if (tNew > tOld) bMap.set(b.id, b);
+    if (tNew > tOld) bMap.set(b.id, (!b.scene && old.scene) ? { ...b, scene: old.scene } : b);
     else if (tNew === tOld && b.scene && !old.scene) bMap.set(b.id, b);
   }
   return { v: 1, folders: [...fMap.values()], boards: [...bMap.values()] };

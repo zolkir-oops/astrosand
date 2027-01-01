@@ -1139,35 +1139,57 @@ function BoardCanvas({
 
 export default function App() {
   // Глубокие ссылки: ?board=<id> открывает доску сразу, ?folder=<id> — её папку.
+  const initialParams = useMemo(() => new URLSearchParams(location.search), []);
   const [screen, setScreen] = useState<Screen>(() => {
-    const params = new URLSearchParams(location.search);
-    const boardId = params.get('board');
+    const boardId = initialParams.get('board');
     if (boardId && storage.getBoard(boardId)) return { name: 'board', boardId };
-    const folderId = params.get('folder');
+    const folderId = initialParams.get('folder');
     if (folderId && storage.getFolder(folderId)) return { name: 'boards', folderId };
     return { name: 'folders' };
+  });
+  const initialLink = useRef({
+    boardId: initialParams.get('board'),
+    folderId: initialParams.get('folder'),
+    done: screen.name !== 'folders' || (!initialParams.get('board') && !initialParams.get('folder')),
   });
   const [rev, setRev] = useState(0);
   const [modal, setModal] = useState<Modal | null>(null);
   const [toastMsg, setToastMsg] = useState('');
+  const [syncing, setSyncing] = useState(false);
   const toastTimer = useRef<number | null>(null);
 
   const bump = () => setRev((r) => r + 1);
   void rev;
 
+  const applyUpdates = useCallback(() => {
+    bump();
+    if (!initialLink.current.done) {
+      const { boardId, folderId } = initialLink.current;
+      if (boardId && storage.getBoard(boardId)) {
+        initialLink.current.done = true;
+        setScreen({ name: 'board', boardId });
+      } else if (folderId && storage.getFolder(folderId)) {
+        initialLink.current.done = true;
+        setScreen({ name: 'boards', folderId });
+      }
+    }
+  }, []);
+
   useEffect(() => {
     storage.setSyncListener((ev) => {
+      if (typeof ev.syncing === 'boolean') setSyncing(ev.syncing);
       if (!ev.ok) showToast(ev.status === 401 ? 'Синк: нужен API_TOKEN в настройках' : 'Ошибка синка (' + (ev.status || 'сеть') + ')');
       else if (ev.uploaded) showToast('Доски синхронизированы');
     });
-    storage.syncFromServer(bump);
-    const onVis = () => { if (!document.hidden) storage.syncFromServer(bump); };
+    void storage.hydrateLocal(applyUpdates);
+    void storage.syncFromServer(applyUpdates);
+    const onVis = () => { if (!document.hidden) void storage.syncFromServer(applyUpdates); };
     document.addEventListener('visibilitychange', onVis);
     return () => {
       document.removeEventListener('visibilitychange', onVis);
       storage.setSyncListener(null);
     };
-  }, []);
+  }, [applyUpdates]);
 
   const showToast = (t: string) => {
     setToastMsg(t);
@@ -1180,7 +1202,7 @@ export default function App() {
       {screen.name === 'folders' && (
         <FoldersScreen
           bump={bump}
-          openFolder={(folderId) => setScreen({ name: 'boards', folderId })}
+          openFolder={(folderId) => { initialLink.current.done = true; setScreen({ name: 'boards', folderId }); }}
           setModal={setModal}
         />
       )}
@@ -1188,24 +1210,24 @@ export default function App() {
         <BoardsScreen
           folderId={screen.folderId}
           bump={bump}
-          onBack={() => setScreen({ name: 'folders' })}
-          onOpenBoard={(boardId) => setScreen({ name: 'board', boardId })}
+          onBack={() => { initialLink.current.done = true; setScreen({ name: 'folders' }); }}
+          onOpenBoard={(boardId) => { initialLink.current.done = true; setScreen({ name: 'board', boardId }); }}
           setModal={setModal}
           showToast={showToast}
         />
       )}
       {screen.name === 'board' && (
         <BoardCanvas
-          key={screen.boardId}
+          key={`${screen.boardId}:${storage.getBoard(screen.boardId)?.scene ? '1' : '0'}`}
           boardId={screen.boardId}
-          onBack={(folderId) => { storage.flushRemote(); setScreen({ name: 'boards', folderId }); }}
+          onBack={(folderId) => { initialLink.current.done = true; void storage.flushRemote(); setScreen({ name: 'boards', folderId }); }}
           showToast={showToast}
         />
       )}
       {modal ? (
         <ModalRenderer modal={modal} close={() => setModal(null)} bump={bump} showToast={showToast} />
       ) : null}
-      {toastMsg ? <div className="toast">{toastMsg}</div> : null}
+      {toastMsg ? <div className="toast">{toastMsg}</div> : (syncing ? <div className="toast">Синхронизация…</div> : null)}
     </>
   );
 }
