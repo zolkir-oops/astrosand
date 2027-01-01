@@ -1401,9 +1401,29 @@ async function handleTelegramUpdate(update) {
       : undefined;
     await tgCall('sendMessage', {
       chat_id: chatId,
-      text: `${demoPrefix}Привет. Просто пиши или диктуй сюда мысли, дела и настроение — я разложу их по графам и покажу, куда что положил.\n\nКоманды:\n/today — что на сегодня\n/checkin — вечерний чек-ин прямо сейчас\n/summary — итог месяца от ИИ\n/backup — скачать базу с сервера (.json)\n/login — сменить режим / ввести пароль заново`,
+      text: `${demoPrefix}Привет. Я твой агент ASTROSAND: просто пиши, и я отвечу с учётом всей памяти. Могу управлять задачами, проектами, этапами, привычками, целями, настроением, досками Brainstorm и памятью — всегда через подтверждение.\n\nКоманды:\n/day — собрать итог дня в базу памяти\n/today — что на сегодня\n/checkin — вечерний чек-ин\n/folders — список папок памяти\n/summary — итог месяца от ИИ\n/backup — скачать базу (.json)\n/login — сменить режим`,
       reply_markup: replyMarkup,
     });
+    return;
+  }
+
+  if (text === '/day') {
+    if (role !== 'owner') {
+      await tgCall('sendMessage', { chat_id: chatId, text: 'Итог дня доступен только владельцу.' });
+      return;
+    }
+    await tgCall('sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
+    try {
+      const res = await companion.summarizeDay(targetFile);
+      if (res.empty) {
+        await tgCall('sendMessage', { chat_id: chatId, text: res.reply });
+      } else {
+        const fLine = res.updatedFolders?.length ? `\nПапки: ${res.updatedFolders.join(', ')}` : '';
+        await tgCall('sendMessage', { chat_id: chatId, text: `${res.reply}\n\n📝 Сохранил в базу: ${res.ref}${fLine}` });
+      }
+    } catch (e) {
+      await tgCall('sendMessage', { chat_id: chatId, text: `Не вышло собрать итог дня: ${e.message}` });
+    }
     return;
   }
 
@@ -1512,9 +1532,9 @@ async function handleTelegramUpdate(update) {
   const replyMarkup = r.proposal
     ? {
         inline_keyboard: [[
-          { text: `✅ В трекер (+${r.proposal.count})`, callback_data: `cmp_ok:${r.proposal.id}` },
+          { text: `✅ Подтвердить (${r.proposal.count})`, callback_data: `cmp_ok:${r.proposal.id}` },
           { text: '📋 Детали', callback_data: `cmp_show:${r.proposal.id}` },
-          { text: '✕', callback_data: `cmp_no:${r.proposal.id}` },
+          { text: '✕ Отмена', callback_data: `cmp_no:${r.proposal.id}` },
         ]],
       }
     : undefined;
@@ -1532,6 +1552,13 @@ function startEveningScheduler() {
       const chatId = store.meta?.lastChatId;
       if (!chatId) return;
       if (store.meta.lastCheckinDate === d) return;
+      try {
+        if (memory.getTodayChat && memory.getTodayChat(d).length > 0 && memory.readDailyArchive && !memory.readDailyArchive(d)) {
+          await companion.summarizeDay(STATE_FILE);
+        }
+      } catch (e) {
+        console.warn('[daily-auto] warn:', e.message);
+      }
       const preview = await buildEveningCheckin(STATE_FILE, 'owner', false, '');
       if (!preview.hasPending) {
         store.meta.lastCheckinDate = d;
@@ -1548,42 +1575,52 @@ function startEveningScheduler() {
 }
 
 let pollingOffset = 0;
+let eveningSchedulerStarted = false;
 async function startTelegramBot() {
   if (!TELEGRAM_BOT_TOKEN) {
     console.log('[tg] TELEGRAM_BOT_TOKEN not set — bot disabled.');
     return;
   }
-  startEveningScheduler();
-  if (WEBAPP_URL) {
-    await tgCall('setChatMenuButton', {
-      menu_button: { type: 'web_app', text: 'ASTROSAND', web_app: { url: `${WEBAPP_URL}/` } },
-    }).catch(() => {});
-    const stInit = loadStore(STATE_FILE);
-    if (stInit?.meta?.lastChatId) {
-      const ownerUrl = API_TOKEN ? `${WEBAPP_URL}/#tok=${encodeURIComponent(API_TOKEN)}` : `${WEBAPP_URL}/`;
+  if (!eveningSchedulerStarted) {
+    eveningSchedulerStarted = true;
+    startEveningScheduler();
+  }
+  try {
+    if (WEBAPP_URL) {
       await tgCall('setChatMenuButton', {
-        chat_id: stInit.meta.lastChatId,
-        menu_button: { type: 'web_app', text: 'ASTROSAND', web_app: { url: ownerUrl } },
+        menu_button: { type: 'web_app', text: 'ASTROSAND', web_app: { url: `${WEBAPP_URL}/` } },
       }).catch(() => {});
-      if (stInit.meta.lastNotifiedWebappUrl !== WEBAPP_URL) {
-        stInit.meta.lastNotifiedWebappUrl = WEBAPP_URL;
-        saveStore(stInit, STATE_FILE);
-        await tgCall('sendMessage', {
+      const stInit = loadStore(STATE_FILE);
+      if (stInit?.meta?.lastChatId) {
+        const ownerUrl = API_TOKEN ? `${WEBAPP_URL}/#tok=${encodeURIComponent(API_TOKEN)}` : `${WEBAPP_URL}/`;
+        await tgCall('setChatMenuButton', {
           chat_id: stInit.meta.lastChatId,
-          text: `🌐 Адрес сервера обновился:\n${WEBAPP_URL}\n\nДля команды iPhone (Shortcuts):\n${WEBAPP_URL}/api/capture`,
+          menu_button: { type: 'web_app', text: 'ASTROSAND', web_app: { url: ownerUrl } },
         }).catch(() => {});
+        if (stInit.meta.lastNotifiedWebappUrl !== WEBAPP_URL) {
+          stInit.meta.lastNotifiedWebappUrl = WEBAPP_URL;
+          saveStore(stInit, STATE_FILE);
+          await tgCall('sendMessage', {
+            chat_id: stInit.meta.lastChatId,
+            text: `🌐 Адрес сервера обновился:\n${WEBAPP_URL}\n\nДля команды iPhone (Shortcuts):\n${WEBAPP_URL}/api/capture`,
+          }).catch(() => {});
+        }
       }
     }
-  }
-  if (PUBLIC_URL) {
-    const hookUrl = `${PUBLIC_URL}/telegram/webhook`;
-    const body = { url: hookUrl };
-    if (WEBHOOK_SECRET) body.secret_token = WEBHOOK_SECRET;
-    const res = await tgCall('setWebhook', body);
-    console.log('[tg] webhook set:', hookUrl, res?.ok ? 'OK' : res);
+    if (PUBLIC_URL) {
+      const hookUrl = `${PUBLIC_URL}/telegram/webhook`;
+      const body = { url: hookUrl };
+      if (WEBHOOK_SECRET) body.secret_token = WEBHOOK_SECRET;
+      const res = await tgCall('setWebhook', body);
+      console.log('[tg] webhook set:', hookUrl, res?.ok ? 'OK' : res);
+      return;
+    }
+    await tgCall('deleteWebhook', { drop_pending_updates: false });
+  } catch (e) {
+    console.warn('[tg] init failed, retry in 15s:', e.message);
+    setTimeout(() => { startTelegramBot().catch((err) => console.error('[tg] retry err:', err.message)); }, 15_000);
     return;
   }
-  await tgCall('deleteWebhook', { drop_pending_updates: false });
   console.log('[tg] starting long polling...' + (TELEGRAM_PROXY ? ' (via HTTP proxy)' : ''));
   const tick = async () => {
     try {
@@ -1765,6 +1802,19 @@ const server = http.createServer(async (req, res) => {
         const result = await companion.importContext(body.text, body.folder || '');
         return sendJson(res, 200, result);
       }
+      if (urlPath === '/api/chat/history' && req.method === 'GET') {
+        return sendJson(res, 200, {
+          ok: true,
+          date: todayK(),
+          messages: memory.getChatHistory(60, 14),
+          todayDigest: memory.readDailyArchive(todayK()),
+          pending: companion.getLatestPending(),
+        });
+      }
+      if (urlPath === '/api/chat/daily' && req.method === 'POST') {
+        const result = await companion.summarizeDay(STATE_FILE);
+        return sendJson(res, 200, result);
+      }
       if (urlPath === '/api/chat' && req.method === 'POST') {
         const body = JSON.parse((await readBody(req)) || '{}');
         if (!String(body.text || '').trim()) return sendJson(res, 400, { ok: false, error: 'empty text' });
@@ -1772,8 +1822,14 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, {
           ok: true,
           reply: r.reply,
-          updatedFolders: r.updatedFolders,
-          proposal: r.proposal ? { id: r.proposal.id, count: r.proposal.count, preview: companion.formatProposal(r.proposal.id) } : null,
+          proposal: r.proposal
+            ? {
+                id: r.proposal.id,
+                count: r.proposal.count,
+                preview: companion.formatProposal(r.proposal.id),
+                items: r.proposal.items,
+              }
+            : null,
         });
       }
       if (urlPath === '/api/chat/confirm' && req.method === 'POST') {

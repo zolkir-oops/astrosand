@@ -380,5 +380,64 @@ export function createMemory(dataDir, todayFn = () => new Date().toISOString().s
     };
   }
 
-  return { memDir, foldersDir, archiveDir, readFolder, writeFolder, listFolders, listArchiveNames, exportBundle, importBundle, getFoldersDigest, appendChat, getRecentChat, appendSignal, readArchive, lookupArchive, getRelevantFolderNotes };
+  function getChatHistory(limit = 50, days = 14) {
+    if (!fs.existsSync(chatFile)) return [];
+    const cutoff = Date.now() - days * 86400_000;
+    const rows = fs.readFileSync(chatFile, 'utf8').split(/\r?\n/).filter(Boolean).map((l) => {
+      try { return JSON.parse(l); } catch { return null; }
+    }).filter((r) => r && r.text && Date.parse(r.ts || 0) >= cutoff);
+    return rows.slice(-limit).map((r) => ({
+      ts: r.ts,
+      date: r.date || String(r.ts || '').slice(0, 10),
+      role: r.role === 'assistant' ? 'assistant' : 'user',
+      text: r.text,
+      meta: r.meta || null,
+    }));
+  }
+
+  function getTodayChat(dateStr = todayFn()) {
+    if (!fs.existsSync(chatFile)) return [];
+    return fs.readFileSync(chatFile, 'utf8').split(/\r?\n/).filter(Boolean).map((l) => {
+      try { return JSON.parse(l); } catch { return null; }
+    }).filter((r) => r && r.text && r.date === dateStr);
+  }
+
+  function upsertDailyArchive(dateStr, content) {
+    ensureDir(archiveDir);
+    const d = /^\d{4}-\d{2}-\d{2}$/.test(String(dateStr || '')) ? dateStr : todayFn();
+    const ym = d.slice(0, 7);
+    const slug = `daily_${ym}`;
+    const file = path.join(archiveDir, `${slug}.md`);
+    const clean = String(content || '').trim();
+    const section = `## ${d}\n\n${clean}\n`;
+    let existing = '';
+    if (fs.existsSync(file)) {
+      existing = fs.readFileSync(file, 'utf8');
+    } else {
+      existing = `---\ntitle: "Дневник ${ym}"\ntype: "daily-archive"\n---\n\n# Дневник ${ym}\n`;
+    }
+    const secRe = new RegExp(`(^|\\n)##\\s+${d}\\b[\\s\\S]*?(?=\\n##\\s+|$)`);
+    let next;
+    if (secRe.test(existing)) {
+      next = existing.replace(secRe, (match, lead) => `${lead}${section.trimEnd()}`);
+      if (!next.endsWith('\n')) next += '\n';
+    } else {
+      next = existing.trimEnd() + '\n\n' + section;
+    }
+    const tmp = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 6)}.tmp`;
+    fs.writeFileSync(tmp, next, 'utf8');
+    fs.renameSync(tmp, file);
+    return { ref: `archive/${slug}#${d}`, file };
+  }
+
+  function readDailyArchive(dateStr = todayFn()) {
+    const d = /^\d{4}-\d{2}-\d{2}$/.test(String(dateStr || '')) ? dateStr : todayFn();
+    const file = path.join(archiveDir, `daily_${d.slice(0, 7)}.md`);
+    if (!fs.existsSync(file)) return null;
+    const raw = fs.readFileSync(file, 'utf8');
+    const sec = raw.match(new RegExp(`(^|\\n)##\\s+${d}\\b[^\\n]*\\n([\\s\\S]*?)(?=\\n##\\s+|$)`));
+    return sec ? sec[2].trim() : null;
+  }
+
+  return { memDir, foldersDir, archiveDir, readFolder, writeFolder, listFolders, listArchiveNames, exportBundle, importBundle, getFoldersDigest, appendChat, getRecentChat, getChatHistory, getTodayChat, upsertDailyArchive, readDailyArchive, appendSignal, readArchive, lookupArchive, getRelevantFolderNotes };
 }

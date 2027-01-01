@@ -2,6 +2,7 @@
 backend/secrets/
 backend/.env
 backend/data/
+snapshots/
 .env
 .env.*
 !.env.example

@@ -666,6 +666,34 @@ nav button.tour-hi::before{content:"";position:absolute;inset:8px 6px;border-rad
 #bgDust{position:fixed;top:0;bottom:0;left:50%;transform:translateX(-50%);width:min(100vw,430px);z-index:0;pointer-events:none;display:block}
 #app{position:relative;z-index:1}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}#splash,#bgDust{display:none!important}}
+/* ---------- агент / чат ---------- */
+.chat-acts{display:flex;gap:6px;flex-wrap:wrap;padding:0 12px 12px}
+.chat-acts button{flex:1;min-width:90px;background:transparent;border:1px solid var(--ln);color:var(--tx);border-radius:10px;padding:8px 10px;font-size:10px;letter-spacing:.08em;cursor:pointer}
+.chat-acts button.pri{background:var(--tx);color:#000;border-color:var(--tx);font-weight:600}
+.chat-acts button:disabled{opacity:.45;cursor:default}
+.chat-digest{margin:0 12px 12px;padding:10px 12px;border:1px dashed var(--ln);border-radius:12px;font-size:12px;line-height:1.45;color:var(--dim)}
+.chat-digest b{display:block;color:var(--tx);font-size:10px;letter-spacing:.1em;margin-bottom:4px}
+.chat-list{display:flex;flex-direction:column;gap:8px;padding:10px 12px 12px;min-height:220px;max-height:54vh;overflow-y:auto}
+.cmsg{max-width:88%;padding:9px 12px;border-radius:14px;font-size:13px;line-height:1.45;white-space:pre-wrap;word-break:break-word}
+.cmsg.u{align-self:flex-end;background:var(--tx);color:#000;border-bottom-right-radius:4px}
+.cmsg.a{align-self:flex-start;background:rgba(255,255,255,.06);border:1px solid var(--ln);color:var(--tx);border-bottom-left-radius:4px}
+.cmsg.daily{align-self:stretch;max-width:100%;background:rgba(255,255,255,.04);border:1px dashed var(--tx);border-radius:12px}
+.cmsg .cm-tag{display:block;font-size:9px;letter-spacing:.12em;opacity:.65;margin-bottom:3px;text-transform:uppercase}
+.cprop{margin:0 12px 10px;padding:11px 12px;border:1px solid var(--tx);border-radius:14px;background:rgba(255,255,255,.05)}
+.cprop .cp-hd{font-size:10px;letter-spacing:.12em;margin-bottom:6px;color:var(--tx)}
+.cprop .cp-body{font-size:12px;line-height:1.48;white-space:pre-wrap;color:var(--tx);margin-bottom:10px}
+.cprop .cp-btns{display:flex;gap:8px}
+.cprop .cp-btns button{flex:1;border-radius:10px;padding:9px 10px;font-size:10px;letter-spacing:.08em;cursor:pointer;border:1px solid var(--ln);background:transparent;color:var(--tx)}
+.cprop .cp-btns button.pri{background:var(--tx);color:#000;border-color:var(--tx);font-weight:600}
+.chat-bar{display:flex;gap:8px;align-items:flex-end;padding:10px 12px 12px;border-top:1px solid var(--ln)}
+.chat-bar textarea{flex:1;resize:none;min-height:40px;max-height:110px;background:rgba(255,255,255,.04);border:1px solid var(--ln);border-radius:12px;color:var(--tx);padding:9px 12px;font-size:13px;line-height:1.35;font-family:inherit}
+.chat-bar button{height:40px;min-width:44px;border-radius:12px;border:1px solid var(--tx);background:var(--tx);color:#000;font-size:16px;font-weight:700;cursor:pointer}
+.chat-bar button:disabled{opacity:.4;cursor:default}
+.mem-item{padding:9px 0;border-bottom:1px solid rgba(255,255,255,.08)}
+.mem-item:last-child{border-bottom:0}
+.mem-item .mi-hd{display:flex;justify-content:space-between;gap:8px;font-size:12px;font-weight:600;color:var(--tx)}
+.mem-item .mi-sp{font-size:10px;color:var(--dim);letter-spacing:.06em}
+.mem-item .mi-sum{font-size:11px;line-height:1.4;color:var(--dim);margin-top:3px}
 </style>
 </head>
 <body>
@@ -2307,75 +2335,6 @@ function folderModal(id){
     return;
   }
   textModal('НОВАЯ ПАПКА','',v=>{
-    const b=activeBoard();if(!b)return;
-    const n=boardFolders(b.id).length;
-    S.folders.push({id:uid(),boardId:b.id,name:v,x:14+(n%2)*170,y:300+Math.floor(n/3)*150,w:162,h:150,archived:false});
-    save();refresh();toast('Папка добавлена');
-  },24);
-}
-
-function boardMenu(){
-  const b=activeBoard();if(!b)return;
-  const {sheet,close}=openModal(
-    '<h3>ДОСКА</h3>'+
-    '<p class="note">'+esc(b.name)+'</p>'+
-    '<div class="colbtns">'+
-      '<button id="bdRename">Переименовать доску</button>'+
-      '<button id="bdNew">Новая доска</button>'+
-      '<button id="bdArch">Доску в архив</button>'+
-    '</div>'+
-    '<button class="full" id="bdClose" style="margin-top:12px">Закрыть</button>'
-  );
-  sheet.querySelector('#bdClose').onclick=close;
-  sheet.querySelector('#bdRename').onclick=()=>{
-    close();
-    textModal('НАЗВАНИЕ ДОСКИ',b.name,v=>{b.name=v;save();refresh()},24);
-  };
-  sheet.querySelector('#bdNew').onclick=()=>{
-    close();
-    const nb={id:uid(),name:'Доска '+fmtShort(todayK()),createdAt:todayK(),archivedAt:null};
-    S.boards.push(nb);S.curBoard=nb.id;brainFilter='all';
-    save();refresh();toast('Новая доска');
-  };
-  sheet.querySelector('#bdArch').onclick=()=>{
-    close();
-    if(S.boards.filter(x=>!x.archivedAt).length<=1){
-      confirmSheet('ЭТО ПОСЛЕДНЯЯ ДОСКА','Уберём её в архив и сразу создадим новую пустую доску.','Убрать',()=>{
-        b.archivedAt=todayK();
-        const nb={id:uid(),name:'Доска '+fmtShort(todayK()),createdAt:todayK(),archivedAt:null};
-        S.boards.push(nb);S.curBoard=nb.id;save();refresh();
-      });
-      return;
-    }
-    confirmSheet('ДОСКУ В АРХИВ','«'+b.name+'» уйдёт в архив внизу вкладки. Стикеры сохранятся.','В архив',()=>{
-      b.archivedAt=todayK();
-      const nb=S.boards.find(x=>!x.archivedAt);
-      if(nb)S.curBoard=nb.id;
-      save();refresh();toast('Доска в архиве');
-    });
-  };
-}
-
-function newBoard(){
-  const nb={id:uid(),name:'Доска '+fmtShort(todayK()),createdAt:todayK(),archivedAt:null};
-  S.boards.push(nb);S.curBoard=nb.id;brainFilter='all';
-  save();refresh();toast('Новая доска');
-}
-function gratitudeModal(){
-  textModal('БЛАГОДАРНОСТЬ СЕБЕ','',v=>{
-    S.gratitude.push({id:uid(),date:todayK(),text:v});
-    save();refresh();toast('Записано');
-  },140);
-}
-function chargeModal(){
-  textModal('ЧТО ЗАРЯЖАЕТ','',v=>{
-    S.charges.push({id:uid(),date:todayK(),text:v});
-    save();refresh();toast('Записано');
-  },240);
-}
-function creativeModal(){
-  const {sheet,close}=openModal('<h3>ИДЕЯ / ПОПЫТКА</h3>'+
-    '<label>Что попробовала</label>'+
     '<input type="text" id="crText" maxlength="200" placeholder="Например: написала страницу утром">'+
     '<label>Что ценного</label>'+
     '<input type="text" id="crValue" maxlength="200" placeholder="Необязательно">'+
@@ -3899,7 +3858,7 @@ function viewThoughts(){
   const tabs=[['track','ОТСЛЕЖИВАЮ']].concat(builtins,custom);
   if(thinkTab.indexOf('th:')===0&&!thoughtById(thinkTab.slice(3)))thinkTab='track';
   if(['charges','creative','gratitude'].includes(thinkTab)&&builtinThoughtCfg(thinkTab).hidden)thinkTab='track';
-  let h='<div class="fr"><div class="pghd"><span class="pt">МЫСЛИ</span><span class="pd">идеи и графы</span></div></div>';
+  let h='<div class="fr"><div class="pghd"><span class="pt">МЫСЛИ</span><span class="pd">архив графов</span><button type="button" class="mini" data-a="chat-back" style="margin-left:auto">‹ В ЧАТ</button></div></div>';
   h+='<div class="subnav">'+tabs.map(([k,l])=>'<button data-a="think-tab" data-v="'+esc(k)+'" class="'+(thinkTab===k?'on':'')+'">'+esc(l)+'</button>').join('')+'</div>';
   if(thinkTab==='charges')h+=archCharges();
   else if(thinkTab==='creative')h+=archCreative();
@@ -3908,6 +3867,151 @@ function viewThoughts(){
   else h+=thoughtsTrack();
   return h;
 }
+/* ================= агент / чат ================= */
+let chatMsgs=[],chatLoaded=false,chatBusy=false,chatPending=null,chatDigest=null,chatOldThoughts=false;
+async function loadChatHistory(silent){
+  if(TEST_MODE||DEMO_ENTRY)return;
+  try{
+    const res=await fetch('/api/chat/history',{headers:syncHeaders(),cache:'no-store'});
+    if(!res.ok){if(!silent)toast(res.status===401?'Укажи API_TOKEN в настройках':'Ошибка загрузки чата');return}
+    const data=await res.json();
+    if(data&&data.ok){
+      chatMsgs=Array.isArray(data.messages)?data.messages:[];
+      chatDigest=data.todayDigest||null;
+      chatPending=data.pending||null;
+      chatLoaded=true;
+      if(tab==='chat'||tab==='thoughts')refresh();
+    }
+  }catch(e){if(!silent)toast('Нет связи с сервером')}
+}
+function viewChat(){
+  let h='<div class="fr"><div class="pghd"><span class="pt">АГЕНТ</span><span class="pd">чат · память · действия</span><button type="button" class="mini" data-a="chat-refresh" title="Обновить">↻</button></div>'+
+    '<div class="chat-acts">'+
+      '<button type="button" class="pri" data-a="chat-daily"'+(chatBusy?' disabled':'')+'>✦ ИТОГ ДНЯ</button>'+
+      '<button type="button" data-a="chat-memory">ПАМЯТЬ</button>'+
+      '<button type="button" data-a="chat-import">↑ GEMINI</button>'+
+      '<button type="button" data-a="chat-old">ГРАФЫ</button>'+
+    '</div>';
+  if(chatDigest){
+    h+='<div class="chat-digest"><b>ИТОГ СЕГОДНЯ</b>'+esc(chatDigest)+'</div>';
+  }
+  h+='<div class="chat-list" id="chatList">';
+  if(!chatLoaded&&!DEMO_ENTRY&&!TEST_MODE){
+    h+='<div class="empty">Загружаю диалог…</div>';
+  }else if(!chatMsgs.length){
+    h+='<div class="empty">Напиши агенту всё что угодно — или попроси создать задачу, проект, этап, цель, привычку, доску Brainstorm или обновить память. Любые изменения — через подтверждение.</div>';
+  }else{
+    chatMsgs.forEach(m=>{
+      const isDaily=m.meta&&m.meta.kind==='daily';
+      const cls=isDaily?'cmsg daily':(m.role==='user'?'cmsg u':'cmsg a');
+      const tag=isDaily?'<span class="cm-tag">✦ итог дня'+(m.meta.ref?' · '+esc(m.meta.ref):'')+'</span>':'';
+      h+='<div class="'+cls+'">'+tag+esc(m.text)+'</div>';
+    });
+  }
+  if(chatBusy)h+='<div class="cmsg a" style="opacity:.6">думаю…</div>';
+  h+='</div>';
+  if(chatPending){
+    h+='<div class="cprop"><div class="cp-hd">АГЕНТ ПРЕДЛАГАЕТ ('+chatPending.count+')</div>'+
+      '<div class="cp-body">'+esc(chatPending.preview||'')+'</div>'+
+      '<div class="cp-btns"><button type="button" class="pri" data-a="chat-ok"'+(chatBusy?' disabled':'')+'>✓ ПОДТВЕРДИТЬ</button>'+
+      '<button type="button" data-a="chat-no"'+(chatBusy?' disabled':'')+'>✕ ОТМЕНА</button></div></div>';
+  }
+  h+='<div class="chat-bar"><textarea id="chatIn" rows="1" maxlength="4000" placeholder="Напиши агенту или задачу…"'+(chatBusy?' disabled':'')+'></textarea>'+
+    '<button type="button" data-a="chat-send"'+(chatBusy?' disabled':'')+' aria-label="Отправить">→</button></div></div>';
+  return h;
+}
+async function sendChatMsg(){
+  if(chatBusy)return;
+  const inp=document.getElementById('chatIn');
+  const txt=inp?inp.value.trim():'';
+  if(!txt)return;
+  if(DEMO_ENTRY||TEST_MODE){toast('В демо/тесте агент отключён');return}
+  inp.value='';
+  chatMsgs.push({role:'user',text:txt,date:todayK(),ts:new Date().toISOString(),meta:null});
+  chatBusy=true;refresh();
+  try{
+    const res=await fetch('/api/chat',{method:'POST',headers:syncHeaders(),body:JSON.stringify({text:txt})});
+    const data=await res.json().catch(()=>({}));
+    if(!res.ok){
+      toast(res.status===401?'Укажи API_TOKEN в настройках':('Ошибка: '+(data.error||res.status)));
+    }else{
+      chatMsgs.push({role:'assistant',text:data.reply||'',date:todayK(),ts:new Date().toISOString(),meta:null});
+      if(data.proposal)chatPending=data.proposal;
+    }
+  }catch(e){toast('Нет связи с сервером')}
+  finally{chatBusy=false;refresh();}
+}
+async function confirmChatProposal(reject){
+  if(!chatPending||chatBusy)return;
+  const pid=chatPending.id;
+  chatBusy=true;refresh();
+  try{
+    const res=await fetch('/api/chat/confirm',{method:'POST',headers:syncHeaders(),body:JSON.stringify({proposalId:pid,reject:!!reject})});
+    const data=await res.json().catch(()=>({}));
+    if(!res.ok){toast('Ошибка: '+(data.error||res.status));return}
+    chatPending=null;
+    if(reject){toast('Отменено');}
+    else{
+      toast(data.ok?'Выполнено':'Не удалось выполнить');
+      if(data.message)chatMsgs.push({role:'assistant',text:data.message,date:todayK(),ts:new Date().toISOString(),meta:null});
+      await pullRemoteState(true);
+    }
+  }catch(e){toast('Нет связи с сервером')}
+  finally{chatBusy=false;refresh();}
+}
+async function runChatDaily(){
+  if(chatBusy)return;
+  if(DEMO_ENTRY||TEST_MODE){toast('В демо/тесте агент отключён');return}
+  chatBusy=true;refresh();
+  try{
+    const res=await fetch('/api/chat/daily',{method:'POST',headers:syncHeaders()});
+    const data=await res.json().catch(()=>({}));
+    if(!res.ok){toast(res.status===401?'Укажи API_TOKEN в настройках':('Ошибка: '+(data.error||res.status)));return}
+    if(data.empty){toast(data.reply||'Пока нечего подводить');return}
+    chatDigest=data.daySummary||data.reply||null;
+    chatMsgs.push({role:'assistant',text:data.reply||data.daySummary||'',date:todayK(),ts:new Date().toISOString(),meta:{kind:'daily',ref:data.ref||''}});
+    const upd=(data.updatedFolders||[]).length?(' · папки: '+data.updatedFolders.join(', ')):'';
+    toast('Итог дня сохранён'+upd);
+  }catch(e){toast('Нет связи с сервером')}
+  finally{chatBusy=false;refresh();}
+}
+async function openChatMemory(){
+  if(DEMO_ENTRY||TEST_MODE){toast('В демо/тесте память отключена');return}
+  try{
+    const res=await fetch('/api/memory',{headers:syncHeaders(),cache:'no-store'});
+    const data=await res.json().catch(()=>({}));
+    if(!res.ok){toast(res.status===401?'Укажи API_TOKEN в настройках':'Ошибка загрузки памяти');return}
+    const list=Array.isArray(data.folders)?data.folders:[];
+    const body=list.length
+      ? list.map(f=>'<div class="mem-item"><div class="mi-hd"><span>'+esc(f.title||f.slug)+'</span><span class="mi-sp">'+esc(f.sphere||'')+'</span></div>'+(f.summary?'<div class="mi-sum">'+esc(f.summary.slice(0,220))+'</div>':'')+'</div>').join('')
+      : '<p class="note">Папок пока нет.</p>';
+    const {sheet,close}=openModal('<h3>ПАМЯТЬ ('+list.length+' папок · '+(data.archiveCount||0)+' архивов)</h3><p class="note" style="margin-bottom:8px">Модель: '+esc(data.companionModel||'')+'</p><div style="max-height:55vh;overflow-y:auto">'+body+'</div><button class="pri" id="memOk" style="width:100%;margin-top:12px">Закрыть</button>');
+    sheet.querySelector('#memOk').onclick=close;
+  }catch(e){toast('Нет связи с сервером')}
+}
+function openChatImport(){
+  if(DEMO_ENTRY||TEST_MODE){toast('В демо/тесте импорт отключён');return}
+  const {sheet,close}=openModal('<h3>↑ ИМПОРТ В ПАМЯТЬ</h3><p class="note">Вставь переписку или заметки (например из Gemini) — агент аккуратно разложит их по папкам памяти.</p><label>Папка (необязательно)</label><input type="text" id="impFold" maxlength="60" placeholder="Оставь пустым для авто"><label>Текст</label><textarea id="impTxt" style="height:140px" maxlength="12000" placeholder="Вставь сюда текст…"></textarea><div class="row2"><button id="impNo">Отмена</button><button class="pri" id="impOk">Загрузить</button></div>');
+  sheet.querySelector('#impNo').onclick=close;
+  sheet.querySelector('#impOk').onclick=async()=>{
+    const text=sheet.querySelector('#impTxt').value.trim();
+    const folder=sheet.querySelector('#impFold').value.trim();
+    if(!text){toast('Вставь текст');return}
+    const btn=sheet.querySelector('#impOk');btn.disabled=true;btn.textContent='Разбираю…';
+    try{
+      const res=await fetch('/api/import',{method:'POST',headers:syncHeaders(),body:JSON.stringify({text,folder})});
+      const data=await res.json().catch(()=>({}));
+      if(!res.ok){toast('Ошибка: '+(data.error||res.status));btn.disabled=false;btn.textContent='Загрузить';return}
+      close();
+      toast('Сохранено папок: '+(data.count||0));
+    }catch(e){toast('Нет связи с сервером');btn.disabled=false;btn.textContent='Загрузить'}
+  };
+}
+document.addEventListener('keydown',ev=>{
+  if(ev.target&&ev.target.id==='chatIn'&&ev.key==='Enter'&&!ev.shiftKey){
+    ev.preventDefault();sendChatMsg();
+  }
+});
 function thoughtById(id){return (S.thoughts||[]).find(t=>t.id===id)}
 function thoughtEntryModal(id){
   const th=thoughtById(id);if(!th)return;
@@ -5050,10 +5154,11 @@ const ICONS={
   brain:'<svg viewBox="0 0 24 24"><circle cx="6" cy="7" r="2"/><circle cx="18" cy="7" r="2"/><circle cx="12" cy="17" r="2"/><path d="M8 7h8M7.3 8.6l3.4 6.8M16.7 8.6l-3.4 6.8"/></svg>',
   summary:'<svg viewBox="0 0 24 24"><path d="M5 19V12M10 19V8M15 19v-5M20 19V5"/></svg>',
   thoughts:'<svg viewBox="0 0 24 24"><path d="M4 6h16v10H9l-5 4z"/></svg>',
+  chat:'<svg viewBox="0 0 24 24"><path d="M4 6h16v10H9l-5 4z"/></svg>',
   settings:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/></svg>'
 };
 function renderNav(){
-  const T=[['spheres','СФЕРЫ'],['tasks','ЗАДАЧИ'],['habits','ПРИВЫЧКИ'],['brain','BRAINSTORM'],['summary','ИТОГ'],['thoughts','МЫСЛИ']];
+  const T=[['spheres','СФЕРЫ'],['tasks','ЗАДАЧИ'],['habits','ПРИВЫЧКИ'],['brain','BRAINSTORM'],['summary','ИТОГ'],['chat','ЧАТ']];
   $('#nav').innerHTML=T.map(([k,l])=>'<button class="'+(tab===k?'on':'')+'" data-a="tab" data-v="'+k+'" aria-label="'+l+'" title="'+l+'">'+ICONS[k]+'</button>').join('');
 }
 
@@ -5696,7 +5801,7 @@ function refresh(){
   else if(tab==='habits')bodyHTML=viewHabits();
   else if(tab==='brain')bodyHTML=viewBrain();
   else if(tab==='summary')bodyHTML=viewSummary();
-  else if(tab==='thoughts')bodyHTML=viewThoughts();
+  else if(tab==='chat'||tab==='thoughts')bodyHTML=chatOldThoughts?viewThoughts():viewChat();
   else bodyHTML=viewSpheres();
   const showTop=true;
   document.body.classList.remove('in-brain');
@@ -5713,6 +5818,9 @@ function refresh(){
   bindDrag();
   if(tab==='tasks'&&tasksView==='sheet')bindFieldDrag();
   if(brainView||tab==='brain'){bindBoardDrag();bindArchiveDrag();}
+  if((tab==='chat'||tab==='thoughts')&&!chatOldThoughts){
+    const cl=document.getElementById('chatList');if(cl)cl.scrollTop=cl.scrollHeight;
+  }
   window.scrollTo(0,y);
 }
 
@@ -5726,8 +5834,19 @@ document.addEventListener('click',ev=>{
   switch(a){
     case 'tab':
       if(tab==='brain'||brainView)syncFromStorage();
-      tab=el.dataset.v;selSphere=null;sphereOpen=null;projOpen=null;dirOpen=null;brainView=null;refresh();window.scrollTo(0,0);
+      tab=el.dataset.v;selSphere=null;sphereOpen=null;projOpen=null;dirOpen=null;brainView=null;
+      if(tab==='chat'){chatOldThoughts=false;if(!chatLoaded)loadChatHistory(true);}
+      refresh();window.scrollTo(0,0);
       break;
+    case 'chat-send': sendChatMsg(); break;
+    case 'chat-ok': confirmChatProposal(false); break;
+    case 'chat-no': confirmChatProposal(true); break;
+    case 'chat-daily': runChatDaily(); break;
+    case 'chat-memory': openChatMemory(); break;
+    case 'chat-import': openChatImport(); break;
+    case 'chat-refresh': loadChatHistory(false); break;
+    case 'chat-old': chatOldThoughts=true;refresh();window.scrollTo(0,0); break;
+    case 'chat-back': chatOldThoughts=false;refresh();window.scrollTo(0,0); break;
     case 'settings': settingsModal(); break;
     case 'sphere': sphereOpen=el.dataset.id;projOpen=null;refresh();window.scrollTo(0,0); break;
     case 'sph-back': sphereOpen=null;refresh();window.scrollTo(0,0); break;
