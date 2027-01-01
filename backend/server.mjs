@@ -48,6 +48,9 @@ const NANOGPT_BASE_URL = (process.env.NANOGPT_BASE_URL || 'https://nano-gpt.com/
 const FAST_MODEL = (process.env.FAST_MODEL || 'gemini-2.5-flash-lite').trim();
 const COMPANION_MODEL = (process.env.COMPANION_MODEL || 'google/gemini-4-helium').trim();
 const SUMMARY_MODEL = (process.env.SUMMARY_MODEL || 'gemini-2.5-pro').trim();
+const STT_MODEL = (process.env.STT_MODEL || 'whisper-1').trim();
+const TTS_MODEL = (process.env.TTS_MODEL || 'gpt-4o-mini-tts').trim();
+const TTS_VOICE = (process.env.TTS_VOICE || 'ash').trim();
 
 const DISABLE_TG_BOT = String(process.env.DISABLE_TG_BOT || '').trim() === '1';
 const TELEGRAM_BOT_TOKEN = DISABLE_TG_BOT ? '' : (process.env.TELEGRAM_BOT_TOKEN || '').trim();
@@ -305,6 +308,84 @@ function extractJson(text) {
   const end = candidate.lastIndexOf('}');
   if (start === -1 || end === -1 || end <= start) throw new Error('AI response did not contain JSON');
   return JSON.parse(candidate.slice(start, end + 1));
+}
+
+/* ---------------- Голос: STT (Whisper) и TTS ---------------- */
+const TTS_CACHE = new Map();
+function cacheTtsText(text) {
+  const id = uid();
+  TTS_CACHE.set(id, String(text || ''));
+  if (TTS_CACHE.size > 40) TTS_CACHE.delete(TTS_CACHE.keys().next().value);
+  return id;
+}
+
+function cleanTextForTts(raw) {
+  return String(raw || '')
+    .replace(/\[\[[^\]|]+(?:\|([^\]]+))?\]\]/g, (_, lbl) => lbl || '')
+    .replace(/[`*_~#>]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 1500);
+}
+
+async function transcribeAudio(buf, filename = 'voice.ogg', mime = 'audio/ogg') {
+  if (!NANOGPT_API_KEY) throw new Error('NANOGPT_API_KEY is not configured');
+  const form = new FormData();
+  form.append('file', new Blob([buf], { type: mime }), filename);
+  form.append('model', STT_MODEL);
+  form.append('language', 'ru');
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(new Error('STT timeout')), 45000);
+  try {
+    const res = await fetch(`${NANOGPT_BASE_URL}/audio/transcriptions`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${NANOGPT_API_KEY}` },
+      body: form,
+      signal: ctrl.signal,
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw new Error(`STT ${res.status}: ${errText.slice(0, 220)}`);
+    }
+    const data = await res.json();
+    const out = String(data?.text || '').trim();
+    if (!out) throw new Error('Не удалось распознать речь');
+    return out;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function synthesizeSpeech(text, format = 'mp3', voice = TTS_VOICE) {
+  if (!NANOGPT_API_KEY) throw new Error('NANOGPT_API_KEY is not configured');
+  const input = cleanTextForTts(text);
+  if (!input) throw new Error('Пустой текст для озвучки');
+  const fmt = format === 'opus' ? 'opus' : 'mp3';
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(new Error('TTS timeout')), 45000);
+  try {
+    const res = await fetch(`${NANOGPT_BASE_URL}/audio/speech`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${NANOGPT_API_KEY}`,
+      },
+      body: JSON.stringify({
+        model: TTS_MODEL,
+        input,
+        voice: String(voice || TTS_VOICE).trim() || TTS_VOICE,
+        response_format: fmt,
+      }),
+      signal: ctrl.signal,
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw new Error(`TTS ${res.status}: ${errText.slice(0, 220)}`);
+    }
+    return Buffer.from(await res.arrayBuffer());
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 const memory = createMemory(DATA_DIR, todayK);
@@ -947,6 +1028,32 @@ async function tgSendDocument(chatId, filename, jsonStr, caption) {
   return res.json();
 }
 
+async function tgSendVoice(chatId, oggBuf, caption) {
+  if (!TELEGRAM_BOT_TOKEN) return null;
+  const boundary = '----AstrosandVoice' + crypto.randomBytes(8).toString('hex');
+  const parts = [
+    `--${boundary}\r\nContent-Disposition: form-data; name="chat_id"\r\n\r\n${chatId}\r\n`,
+    caption ? `--${boundary}\r\nContent-Disposition: form-data; name="caption"\r\n\r\n${caption}\r\n` : '',
+    `--${boundary}\r\nContent-Disposition: form-data; name="voice"; filename="reply.ogg"\r\nContent-Type: audio/ogg\r\n\r\n`,
+  ];
+  const bodyBuf = Buffer.concat([
+    Buffer.from(parts.join(''), 'utf8'),
+    oggBuf,
+    Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8'),
+  ]);
+  const headers = { 'Content-Type': `multipart/form-data; boundary=${boundary}` };
+  if (TELEGRAM_PROXY) {
+    const buf = await tgRawViaHttpProxy(TELEGRAM_PROXY, 'POST', `/bot${TELEGRAM_BOT_TOKEN}/sendVoice`, headers, bodyBuf);
+    return JSON.parse(buf.toString('utf8'));
+  }
+  const res = await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendVoice`, {
+    method: 'POST',
+    headers,
+    body: bodyBuf,
+  });
+  return res.json();
+}
+
 async function tgDownloadFile(filePath) {
   if (!TELEGRAM_BOT_TOKEN) throw new Error('bot disabled');
   if (TELEGRAM_PROXY) {
@@ -1212,6 +1319,22 @@ async function handleTelegramUpdate(update) {
       if (chatId && msgId) await tgCall('editMessageReplyMarkup', { chat_id: chatId, message_id: msgId, reply_markup: { inline_keyboard: [] } }).catch(() => {});
       return;
     }
+    if (data.startsWith('tts_say:')) {
+      const txt = TTS_CACHE.get(data.slice(8));
+      if (!txt) {
+        await tgCall('answerCallbackQuery', { callback_query_id: cq.id, text: 'Текст устарел' });
+        return;
+      }
+      await tgCall('answerCallbackQuery', { callback_query_id: cq.id, text: 'Озвучиваю…' });
+      try {
+        if (chatId) await tgCall('sendChatAction', { chat_id: chatId, action: 'record_voice' }).catch(() => {});
+        const ogg = await synthesizeSpeech(txt, 'opus');
+        if (chatId) await tgSendVoice(chatId, ogg);
+      } catch (e) {
+        if (chatId) await tgCall('sendMessage', { chat_id: chatId, text: `Не вышло озвучить: ${e.message}` });
+      }
+      return;
+    }
     await tgCall('answerCallbackQuery', { callback_query_id: cq.id });
     return;
   }
@@ -1348,8 +1471,59 @@ async function handleTelegramUpdate(update) {
     return;
   }
 
+  if (msg.voice || msg.audio) {
+    if (role !== 'owner') {
+      await tgCall('sendMessage', { chat_id: chatId, text: 'Голосовой ввод доступен только владельцу.' });
+      return;
+    }
+    const va = msg.voice || msg.audio;
+    if ((va.file_size || 0) > 15_000_000) {
+      await tgCall('sendMessage', { chat_id: chatId, text: 'Аудио слишком большое (максимум 15 МБ).' });
+      return;
+    }
+    try {
+      await tgCall('sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
+      const gf = await tgCall('getFile', { file_id: va.file_id });
+      if (!gf?.ok || !gf.result?.file_path) throw new Error('не удалось получить аудио от Telegram');
+      const audioBuf = await tgDownloadFile(gf.result.file_path);
+      const mime = va.mime_type || (msg.voice ? 'audio/ogg' : 'audio/mpeg');
+      const ext = mime.includes('mp4') || mime.includes('m4a') ? 'm4a'
+        : mime.includes('mpeg') || mime.includes('mp3') ? 'mp3'
+        : mime.includes('wav') ? 'wav'
+        : mime.includes('webm') ? 'webm'
+        : 'ogg';
+      const transcribed = await transcribeAudio(audioBuf, `voice.${ext}`, mime);
+      const r = await companion.handleMessage(transcribed, targetFile);
+      const ttsId = cacheTtsText(r.reply);
+      const kb = [];
+      if (r.proposal) {
+        kb.push([
+          { text: `✅ Подтвердить (${r.proposal.count})`, callback_data: `cmp_ok:${r.proposal.id}` },
+          { text: '📋 Детали', callback_data: `cmp_show:${r.proposal.id}` },
+          { text: '✕ Отмена', callback_data: `cmp_no:${r.proposal.id}` },
+        ]);
+      }
+      kb.push([{ text: '🔊 Озвучить', callback_data: `tts_say:${ttsId}` }]);
+      await tgCall('sendMessage', {
+        chat_id: chatId,
+        text: `🎙 «${transcribed}»\n\n${r.reply}`,
+        reply_markup: { inline_keyboard: kb },
+      });
+      try {
+        await tgCall('sendChatAction', { chat_id: chatId, action: 'record_voice' }).catch(() => {});
+        const ogg = await synthesizeSpeech(r.reply, 'opus');
+        await tgSendVoice(chatId, ogg);
+      } catch (ttsErr) {
+        console.warn('[tg] voice reply err:', ttsErr.message);
+      }
+    } catch (e) {
+      await tgCall('sendMessage', { chat_id: chatId, text: `Не вышло обработать голосовое: ${e.message}` });
+    }
+    return;
+  }
+
   if (!text) {
-    await tgCall('sendMessage', { chat_id: chatId, text: 'Пока принимаю текст (диктовка с клавиатуры iPhone уже работает) или .json файл экспорта.' });
+    await tgCall('sendMessage', { chat_id: chatId, text: 'Принимаю текст, голосовые сообщения или .json / .md / .txt файлы.' });
     return;
   }
 
@@ -1401,8 +1575,24 @@ async function handleTelegramUpdate(update) {
       : undefined;
     await tgCall('sendMessage', {
       chat_id: chatId,
-      text: `${demoPrefix}Привет. Я твой агент ASTROSAND: просто пиши, и я отвечу с учётом всей памяти. Могу управлять задачами, проектами, этапами, привычками, целями, настроением, досками Brainstorm и памятью — всегда через подтверждение.\n\nКоманды:\n/day — собрать итог дня в базу памяти\n/today — что на сегодня\n/checkin — вечерний чек-ин\n/folders — список папок памяти\n/summary — итог месяца от ИИ\n/backup — скачать базу (.json)\n/login — сменить режим`,
+      text: `${demoPrefix}Привет. Я твой агент ASTROSAND: пиши или записывай голосовые — отвечу с учётом всей памяти (и голосом тоже). Могу управлять задачами, проектами, этапами, привычками, целями, настроением, досками Brainstorm и памятью — всегда через подтверждение.\n\nКоманды:\n/voice — автоозвучка ответов на текст\n/day — собрать итог дня в базу памяти\n/today — что на сегодня\n/checkin — вечерний чек-ин\n/folders — список папок памяти\n/summary — итог месяца от ИИ\n/backup — скачать базу (.json)\n/login — сменить режим`,
       reply_markup: replyMarkup,
+    });
+    return;
+  }
+
+  if (text === '/voice') {
+    if (role !== 'owner') {
+      await tgCall('sendMessage', { chat_id: chatId, text: 'Настройка голоса доступна только владельцу.' });
+      return;
+    }
+    st0.meta.voiceAuto = !st0.meta.voiceAuto;
+    saveStore(st0, STATE_FILE);
+    await tgCall('sendMessage', {
+      chat_id: chatId,
+      text: st0.meta.voiceAuto
+        ? '🔊 Автоозвучка ответов на текстовые сообщения включена. (На голосовые я всегда отвечаю голосом.)'
+        : '🔇 Автоозвучка ответов на текст выключена. Кнопка «🔊 Озвучить» остаётся под каждым ответом.',
     });
     return;
   }
@@ -1529,16 +1719,26 @@ async function handleTelegramUpdate(update) {
 
   await tgCall('sendChatAction', { chat_id: chatId, action: 'typing' });
   const r = await companion.handleMessage(text, targetFile);
-  const replyMarkup = r.proposal
-    ? {
-        inline_keyboard: [[
-          { text: `✅ Подтвердить (${r.proposal.count})`, callback_data: `cmp_ok:${r.proposal.id}` },
-          { text: '📋 Детали', callback_data: `cmp_show:${r.proposal.id}` },
-          { text: '✕ Отмена', callback_data: `cmp_no:${r.proposal.id}` },
-        ]],
-      }
-    : undefined;
-  await tgCall('sendMessage', { chat_id: chatId, text: `${demoPrefix}${r.reply}`, reply_markup: replyMarkup });
+  const ttsId = cacheTtsText(r.reply);
+  const kb = [];
+  if (r.proposal) {
+    kb.push([
+      { text: `✅ Подтвердить (${r.proposal.count})`, callback_data: `cmp_ok:${r.proposal.id}` },
+      { text: '📋 Детали', callback_data: `cmp_show:${r.proposal.id}` },
+      { text: '✕ Отмена', callback_data: `cmp_no:${r.proposal.id}` },
+    ]);
+  }
+  kb.push([{ text: '🔊 Озвучить', callback_data: `tts_say:${ttsId}` }]);
+  await tgCall('sendMessage', { chat_id: chatId, text: `${demoPrefix}${r.reply}`, reply_markup: { inline_keyboard: kb } });
+  if (role === 'owner' && st0.meta?.voiceAuto) {
+    try {
+      await tgCall('sendChatAction', { chat_id: chatId, action: 'record_voice' }).catch(() => {});
+      const ogg = await synthesizeSpeech(r.reply, 'opus');
+      await tgSendVoice(chatId, ogg);
+    } catch (ttsErr) {
+      console.warn('[tg] auto-tts err:', ttsErr.message);
+    }
+  }
 }
 
 function startEveningScheduler() {
@@ -1688,6 +1888,20 @@ function readBody(req, limit = 5_000_000) {
   });
 }
 
+function readBinaryBody(req, limit = 15_000_000) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > limit) { reject(new Error('payload too large')); req.destroy(); return; }
+      chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+
 function sendJson(res, status, data) {
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
@@ -1831,6 +2045,58 @@ const server = http.createServer(async (req, res) => {
               }
             : null,
         });
+      }
+      if (urlPath === '/api/voice' && req.method === 'POST') {
+        const ct = String(req.headers['content-type'] || '').toLowerCase();
+        const urlObj = new URL(req.url || '/api/voice', 'http://localhost');
+        let audioBuf;
+        let mime = 'audio/ogg';
+        let wantChat = urlObj.searchParams.get('chat') === '1';
+        if (ct.includes('application/json')) {
+          const body = JSON.parse((await readBody(req, 20_000_000)) || '{}');
+          if (!body.audioBase64) return sendJson(res, 400, { ok: false, error: 'empty audio' });
+          audioBuf = Buffer.from(String(body.audioBase64), 'base64');
+          mime = String(body.mimeType || 'audio/ogg').toLowerCase();
+          if (body.chat === true) wantChat = true;
+        } else {
+          audioBuf = await readBinaryBody(req, 15_000_000);
+          if (ct.startsWith('audio/') || ct.startsWith('video/')) mime = ct.split(';')[0].trim();
+        }
+        if (!audioBuf || !audioBuf.length) return sendJson(res, 400, { ok: false, error: 'empty audio' });
+        const ext = mime.includes('mp4') || mime.includes('m4a') || mime.includes('aac') ? 'm4a'
+          : mime.includes('mpeg') || mime.includes('mp3') ? 'mp3'
+          : mime.includes('wav') ? 'wav'
+          : mime.includes('webm') ? 'webm'
+          : 'ogg';
+        const text = await transcribeAudio(audioBuf, `voice.${ext}`, mime);
+        if (!wantChat) return sendJson(res, 200, { ok: true, text });
+        const r = await companion.handleMessage(text, STATE_FILE);
+        return sendJson(res, 200, {
+          ok: true,
+          text,
+          reply: r.reply,
+          proposal: r.proposal
+            ? {
+                id: r.proposal.id,
+                count: r.proposal.count,
+                preview: companion.formatProposal(r.proposal.id),
+                items: r.proposal.items,
+              }
+            : null,
+        });
+      }
+      if (urlPath === '/api/tts' && req.method === 'POST') {
+        const body = JSON.parse((await readBody(req)) || '{}');
+        if (!String(body.text || '').trim()) return sendJson(res, 400, { ok: false, error: 'empty text' });
+        const fmt = body.format === 'opus' ? 'opus' : 'mp3';
+        const audio = await synthesizeSpeech(body.text, fmt, body.voice);
+        res.writeHead(200, {
+          'Content-Type': fmt === 'opus' ? 'audio/ogg' : 'audio/mpeg',
+          'Content-Length': audio.length,
+          'Cache-Control': 'no-store',
+        });
+        res.end(audio);
+        return;
       }
       if (urlPath === '/api/chat/confirm' && req.method === 'POST') {
         const body = JSON.parse((await readBody(req)) || '{}');
