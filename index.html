@@ -2335,6 +2335,75 @@ function folderModal(id){
     return;
   }
   textModal('НОВАЯ ПАПКА','',v=>{
+    const b=activeBoard();if(!b)return;
+    const n=boardFolders(b.id).length;
+    S.folders.push({id:uid(),boardId:b.id,name:v,x:14+(n%2)*170,y:300+Math.floor(n/3)*150,w:162,h:150,archived:false});
+    save();refresh();toast('Папка добавлена');
+  },24);
+}
+
+function boardMenu(){
+  const b=activeBoard();if(!b)return;
+  const {sheet,close}=openModal(
+    '<h3>ДОСКА</h3>'+
+    '<p class="note">'+esc(b.name)+'</p>'+
+    '<div class="colbtns">'+
+      '<button id="bdRename">Переименовать доску</button>'+
+      '<button id="bdNew">Новая доска</button>'+
+      '<button id="bdArch">Доску в архив</button>'+
+    '</div>'+
+    '<button class="full" id="bdClose" style="margin-top:12px">Закрыть</button>'
+  );
+  sheet.querySelector('#bdClose').onclick=close;
+  sheet.querySelector('#bdRename').onclick=()=>{
+    close();
+    textModal('НАЗВАНИЕ ДОСКИ',b.name,v=>{b.name=v;save();refresh()},24);
+  };
+  sheet.querySelector('#bdNew').onclick=()=>{
+    close();
+    const nb={id:uid(),name:'Доска '+fmtShort(todayK()),createdAt:todayK(),archivedAt:null};
+    S.boards.push(nb);S.curBoard=nb.id;brainFilter='all';
+    save();refresh();toast('Новая доска');
+  };
+  sheet.querySelector('#bdArch').onclick=()=>{
+    close();
+    if(S.boards.filter(x=>!x.archivedAt).length<=1){
+      confirmSheet('ЭТО ПОСЛЕДНЯЯ ДОСКА','Уберём её в архив и сразу создадим новую пустую доску.','Убрать',()=>{
+        b.archivedAt=todayK();
+        const nb={id:uid(),name:'Доска '+fmtShort(todayK()),createdAt:todayK(),archivedAt:null};
+        S.boards.push(nb);S.curBoard=nb.id;save();refresh();
+      });
+      return;
+    }
+    confirmSheet('ДОСКУ В АРХИВ','«'+b.name+'» уйдёт в архив внизу вкладки. Стикеры сохранятся.','В архив',()=>{
+      b.archivedAt=todayK();
+      const nb=S.boards.find(x=>!x.archivedAt);
+      if(nb)S.curBoard=nb.id;
+      save();refresh();toast('Доска в архиве');
+    });
+  };
+}
+
+function newBoard(){
+  const nb={id:uid(),name:'Доска '+fmtShort(todayK()),createdAt:todayK(),archivedAt:null};
+  S.boards.push(nb);S.curBoard=nb.id;brainFilter='all';
+  save();refresh();toast('Новая доска');
+}
+function gratitudeModal(){
+  textModal('БЛАГОДАРНОСТЬ СЕБЕ','',v=>{
+    S.gratitude.push({id:uid(),date:todayK(),text:v});
+    save();refresh();toast('Записано');
+  },140);
+}
+function chargeModal(){
+  textModal('ЧТО ЗАРЯЖАЕТ','',v=>{
+    S.charges.push({id:uid(),date:todayK(),text:v});
+    save();refresh();toast('Записано');
+  },240);
+}
+function creativeModal(){
+  const {sheet,close}=openModal('<h3>ИДЕЯ / ПОПЫТКА</h3>'+
+    '<label>Что попробовала</label>'+
     '<input type="text" id="crText" maxlength="200" placeholder="Например: написала страницу утром">'+
     '<label>Что ценного</label>'+
     '<input type="text" id="crValue" maxlength="200" placeholder="Необязательно">'+
