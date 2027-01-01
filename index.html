@@ -666,40 +666,67 @@ nav button.tour-hi::before{content:"";position:absolute;inset:8px 6px;border-rad
 #bgDust{position:fixed;top:0;bottom:0;left:50%;transform:translateX(-50%);width:min(100vw,430px);z-index:0;pointer-events:none;display:block}
 #app{position:relative;z-index:1}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}#splash,#bgDust{display:none!important}}
-/* ---------- агент / чат ---------- */
-.chat-acts{display:flex;gap:6px;flex-wrap:wrap;padding:0 12px 12px}
-.chat-acts button{flex:1;min-width:90px;background:transparent;border:1px solid var(--ln);color:var(--tx);border-radius:10px;padding:8px 10px;font-size:10px;letter-spacing:.08em;cursor:pointer}
-.chat-acts button.pri{background:var(--tx);color:#000;border-color:var(--tx);font-weight:600}
-.chat-acts button.on{background:rgba(255,255,255,.14);border-color:var(--tx);color:#fff}
-.chat-acts button:disabled{opacity:.45;cursor:default}
-.chat-digest{margin:0 12px 12px;padding:10px 12px;border:1px dashed var(--ln);border-radius:12px;font-size:12px;line-height:1.45;color:var(--dim)}
-.chat-digest b{display:block;color:var(--tx);font-size:10px;letter-spacing:.1em;margin-bottom:4px}
-.chat-list{display:flex;flex-direction:column;gap:8px;padding:10px 12px 12px;min-height:220px;max-height:54vh;overflow-y:auto}
-.cmsg{max-width:88%;padding:9px 12px;border-radius:14px;font-size:13px;line-height:1.45;white-space:pre-wrap;word-break:break-word}
-.cmsg.u{align-self:flex-end;background:var(--tx);color:#000;border-bottom-right-radius:4px}
-.cmsg.a{align-self:flex-start;background:rgba(255,255,255,.06);border:1px solid var(--ln);color:var(--tx);border-bottom-left-radius:4px}
-.cmsg.daily{align-self:stretch;max-width:100%;background:rgba(255,255,255,.04);border:1px dashed var(--tx);border-radius:12px}
-.cmsg .cm-tag{display:block;font-size:9px;letter-spacing:.12em;opacity:.65;margin-bottom:3px;text-transform:uppercase}
-.cmsg .cm-play{display:inline-flex;align-items:center;gap:4px;margin-top:6px;background:transparent;border:1px solid rgba(255,255,255,.22);color:var(--dim);border-radius:999px;padding:3px 9px;font-size:10px;letter-spacing:.04em;cursor:pointer}
-.cmsg .cm-play.on{border-color:var(--tx);color:var(--tx);background:rgba(255,255,255,.1)}
-.cprop{margin:0 12px 10px;padding:11px 12px;border:1px solid var(--tx);border-radius:14px;background:rgba(255,255,255,.05)}
-.cprop .cp-hd{font-size:10px;letter-spacing:.12em;margin-bottom:6px;color:var(--tx)}
-.cprop .cp-body{font-size:12px;line-height:1.48;white-space:pre-wrap;color:var(--tx);margin-bottom:10px}
+/* ---------- агент / чат (полноэкранный мессенджер) ---------- */
+body.in-chat{overflow:hidden;height:100vh;height:100dvh}
+body.in-chat #app{padding:0;height:100vh;height:100dvh;overflow:hidden;display:flex;flex-direction:column}
+body.in-chat #screen{height:100%;display:flex;flex-direction:column;min-height:0}
+.chat-shell{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;padding-top:var(--st);padding-bottom:calc(72px + var(--sb));background:rgba(3,5,6,.55)}
+.chat-hd{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-bottom:1px solid var(--ln2);background:rgba(5,7,8,.92);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.chat-hd .ch-id{display:flex;align-items:center;gap:9px;min-width:0}
+.chat-hd .ch-meta{min-width:0}
+.chat-hd .ch-meta b{display:block;font-family:"Chakra Petch",sans-serif;font-weight:600;font-size:13.5px;letter-spacing:.12em;color:#fff;line-height:1.1}
+.chat-hd .ch-sub{display:block;font-family:var(--text);font-size:11px;color:var(--mt);text-transform:none;letter-spacing:0;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-hd .ch-sub.live{color:#e6eaec}
+.chat-hd .ch-btns{display:flex;align-items:center;gap:6px;flex:none}
+.chat-hd .ch-btns button{border:1px solid var(--ln);background:rgba(255,255,255,.03);color:#e4e9ec;border-radius:999px;padding:6px 10px;font-size:10px;letter-spacing:.06em;line-height:1;height:32px;display:inline-flex;align-items:center;justify-content:center;gap:4px}
+.chat-hd .ch-btns button.on{background:rgba(255,255,255,.16);border-color:var(--tx);color:#fff}
+.chat-hd .ch-btns button.ico{width:32px;padding:0;font-size:14px}
+.chat-hd .ch-btns button:disabled{opacity:.4;cursor:default}
+.chat-digest-bar{flex:none;margin:8px 10px 0;padding:8px 11px;border:1px dashed var(--ln);border-radius:12px;background:rgba(255,255,255,.03);font-family:var(--text);font-size:12px;line-height:1.4;color:#bfc6c9;text-transform:none;letter-spacing:0;max-height:68px;overflow:hidden}
+.chat-digest-bar b{display:inline;font-family:"Share Tech Mono",monospace;font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;color:#fff;margin-right:6px}
+.chat-list{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column;gap:8px;padding:12px 12px 14px;text-transform:none;letter-spacing:0;font-family:var(--text)}
+.chat-empty{margin:auto 16px;text-align:center;color:var(--mt);font-family:var(--text);font-size:13.5px;line-height:1.5;text-transform:none;letter-spacing:0}
+.chat-empty b{display:block;color:#e6eaec;font-family:"Chakra Petch",sans-serif;font-size:13px;letter-spacing:.12em;text-transform:uppercase;margin-bottom:6px}
+.chat-day{align-self:center;font-family:"Share Tech Mono",monospace;font-size:9.5px;text-transform:uppercase;letter-spacing:.1em;color:var(--mt);background:rgba(255,255,255,.05);border:1px solid var(--ln2);border-radius:999px;padding:3px 10px;margin:4px 0}
+.chat-err{align-self:stretch;border:1px dashed #6a5a38;border-radius:12px;padding:10px 12px;background:rgba(255,210,110,.06);font-family:var(--text);font-size:13px;color:#e5d8b8;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.chat-err .ce-btns{display:flex;gap:6px}
+.chat-err button{border:1px solid #6a5a38;color:#f3e8cc;border-radius:999px;padding:5px 10px;font-size:10px;letter-spacing:.06em;background:transparent}
+.cmsg{max-width:85%;padding:9px 13px;border-radius:18px;font-family:var(--text);font-size:14.5px;line-height:1.46;text-transform:none;letter-spacing:0;white-space:pre-wrap;word-break:break-word}
+.cmsg.u{align-self:flex-end;background:#f4f4f4;color:#0b0e0f;border-bottom-right-radius:4px}
+.cmsg.a{align-self:flex-start;background:#121619;border:1px solid #262c30;color:#f2f4f5;border-bottom-left-radius:4px}
+.cmsg.daily{align-self:stretch;max-width:100%;background:rgba(255,255,255,.04);border:1px dashed var(--ln);border-radius:14px;color:#e6eaec}
+.cmsg .cm-tag{display:block;font-family:"Share Tech Mono",monospace;font-size:9px;letter-spacing:.12em;color:var(--mt);margin-bottom:4px;text-transform:uppercase}
+.cmsg .cm-ft{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:6px;font-size:11px;color:var(--mt);line-height:1}
+.cmsg.u .cm-ft{justify-content:flex-end;color:rgba(11,14,15,.48);margin-top:4px}
+.cmsg .cm-play{display:inline-flex;align-items:center;gap:4px;background:rgba(255,255,255,.04);border:1px solid #343c40;color:#d6dde0;border-radius:999px;padding:3px 10px;font-size:11px;font-family:var(--text);text-transform:none;letter-spacing:0;cursor:pointer;line-height:1.2}
+.cmsg .cm-play.on{border-color:#fff;color:#000;background:#fff}
+.cmsg.typing{display:inline-flex;align-items:center;gap:8px;color:var(--mt);font-size:13px;padding:10px 14px}
+.cdot-wrap{display:inline-flex;gap:4px;align-items:center}
+.cdot-wrap i{display:block;width:5px;height:5px;border-radius:50%;background:#cfd5d8;animation:chatDot 1.2s infinite ease-in-out}
+.cdot-wrap i:nth-child(2){animation-delay:.18s}
+.cdot-wrap i:nth-child(3){animation-delay:.36s}
+@keyframes chatDot{0%,80%,100%{opacity:.25;transform:scale(.85)}40%{opacity:1;transform:scale(1.1)}}
+.cprop{flex:none;margin:0 10px 8px;padding:11px 12px;border:1px solid var(--tx);border-radius:14px;background:#0e1215;text-transform:none;letter-spacing:0;font-family:var(--text)}
+.cprop .cp-hd{font-family:"Share Tech Mono",monospace;font-size:9.5px;letter-spacing:.12em;text-transform:uppercase;margin-bottom:6px;color:#fff}
+.cprop .cp-body{font-size:13px;line-height:1.45;white-space:pre-wrap;color:#e6eaec;margin-bottom:9px}
 .cprop .cp-btns{display:flex;gap:8px}
-.cprop .cp-btns button{flex:1;border-radius:10px;padding:9px 10px;font-size:10px;letter-spacing:.08em;cursor:pointer;border:1px solid var(--ln);background:transparent;color:var(--tx)}
-.cprop .cp-btns button.pri{background:var(--tx);color:#000;border-color:var(--tx);font-weight:600}
-.chat-bar{display:flex;gap:8px;align-items:flex-end;padding:10px 12px 12px;border-top:1px solid var(--ln)}
-.chat-bar textarea{flex:1;resize:none;min-height:40px;max-height:110px;background:rgba(255,255,255,.04);border:1px solid var(--ln);border-radius:12px;color:var(--tx);padding:9px 12px;font-size:13px;line-height:1.35;font-family:inherit}
-.chat-bar button{height:40px;min-width:44px;border-radius:12px;border:1px solid var(--tx);background:var(--tx);color:#000;font-size:16px;font-weight:700;cursor:pointer}
+.cprop .cp-btns button{flex:1;border-radius:10px;padding:9px 10px;font-family:"Share Tech Mono",monospace;font-size:10px;letter-spacing:.08em;text-transform:uppercase;cursor:pointer;border:1px solid var(--ln);background:transparent;color:var(--tx)}
+.cprop .cp-btns button.pri{background:var(--tx);color:#000;border-color:var(--tx);font-weight:700}
+.chat-bar{flex:none;display:flex;gap:7px;align-items:flex-end;padding:8px 10px 10px;border-top:1px solid var(--ln2);background:rgba(5,7,8,.94);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.chat-bar textarea{flex:1;resize:none;min-height:40px;max-height:110px;background:#111518;border:1px solid #2b3236;border-radius:20px;color:#fff;padding:9px 14px;font-family:var(--text);font-size:15px;line-height:1.35;text-transform:none;letter-spacing:0;overflow-y:auto}
+.chat-bar textarea::placeholder{color:#6d7579}
+.chat-bar button.mic,.chat-bar button.send{height:40px;width:40px;min-width:40px;flex:none;border-radius:999px;padding:0;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.chat-bar button.mic{background:#111518;border:1px solid #2e3437;color:#f4f4f4}
+.chat-bar button.mic svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.chat-bar button.mic.rec{width:auto;padding:0 12px;background:#e5484d;border-color:#e5484d;color:#fff;font-family:"Share Tech Mono",monospace;font-size:11px;font-weight:700;gap:5px;animation:chatPulse 1.1s ease-in-out infinite}
+.chat-bar button.send{background:var(--tx);color:#000;border:0;font-size:17px;font-weight:700}
 .chat-bar button:disabled{opacity:.4;cursor:default}
-.chat-bar button.mic{background:transparent;color:var(--tx);border:1px solid var(--ln);font-size:14px;padding:0 10px;min-width:42px;white-space:nowrap}
-.chat-bar button.mic.rec{background:var(--tx);color:#000;border-color:var(--tx);font-size:11px;font-weight:700;animation:chatPulse 1.1s ease-in-out infinite}
-@keyframes chatPulse{0%,100%{opacity:1}50%{opacity:.55}}
-.mem-item{padding:9px 0;border-bottom:1px solid rgba(255,255,255,.08)}
+@keyframes chatPulse{0%,100%{opacity:1}50%{opacity:.6}}
+.mem-item{padding:9px 0;border-bottom:1px solid rgba(255,255,255,.08);text-transform:none;letter-spacing:0;font-family:var(--text)}
 .mem-item:last-child{border-bottom:0}
-.mem-item .mi-hd{display:flex;justify-content:space-between;gap:8px;font-size:12px;font-weight:600;color:var(--tx)}
-.mem-item .mi-sp{font-size:10px;color:var(--dim);letter-spacing:.06em}
-.mem-item .mi-sum{font-size:11px;line-height:1.4;color:var(--dim);margin-top:3px}
+.mem-item .mi-hd{display:flex;justify-content:space-between;gap:8px;font-size:13px;font-weight:700;color:#fff}
+.mem-item .mi-sp{font-size:10px;color:var(--mt);letter-spacing:.06em;text-transform:uppercase;font-family:"Share Tech Mono",monospace}
+.mem-item .mi-sum{font-size:12px;line-height:1.4;color:var(--mt);margin-top:3px}
 </style>
 </head>
 <body>
@@ -3943,7 +3970,7 @@ function viewThoughts(){
   return h;
 }
 /* ================= агент / чат ================= */
-let chatMsgs=[],chatLoaded=false,chatBusy=false,chatPending=null,chatDigest=null,chatOldThoughts=false;
+let chatMsgs=[],chatLoaded=false,chatLoading=false,chatErr='',chatStatus='',chatBusy=false,chatPending=null,chatDigest=null,chatOldThoughts=false;
 let chatVoiceAuto=false;
 try{chatVoiceAuto=localStorage.getItem('astrosand-voice-auto')==='1'}catch(e){}
 let chatRec=null,chatRecChunks=[],chatRecording=false,chatRecSec=0,chatRecTick=null,chatAudio=null,chatAudioUrl=null,chatPlayingIdx=-1,chatTtsBusy=-1;
@@ -4037,7 +4064,7 @@ async function toggleVoiceRec(){
     const blob=new Blob(chatRecChunks,{type:usedMime});
     chatRecChunks=[];
     if(blob.size<400){toast('Слишком короткая запись');refresh();return}
-    chatBusy=true;refresh();
+    chatLoaded=true;chatErr='';chatStatus='Расшифровываю голос…';chatBusy=true;refresh();
     try{
       const hdrs={};
       const tk=getSyncToken();
@@ -4046,75 +4073,146 @@ async function toggleVoiceRec(){
       const res=await fetch('/api/voice?chat=1',{method:'POST',headers:hdrs,body:blob});
       const data=await res.json().catch(()=>({}));
       if(!res.ok){
-        toast(res.status===401?'Укажи API_TOKEN в настройках':('Ошибка голоса: '+(data.error||res.status)));
+        const emsg=res.status===401?'Нужен API_TOKEN в настройках (⚙)':('Ошибка голоса: '+(data.error||res.status));
+        chatErr=emsg;toast(emsg);
       }else{
         chatMsgs.push({role:'user',text:'🎙 '+(data.text||''),date:todayK(),ts:new Date().toISOString(),meta:null});
         chatMsgs.push({role:'assistant',text:data.reply||'',date:todayK(),ts:new Date().toISOString(),meta:null});
         if(data.proposal)chatPending=data.proposal;
         const replyIdx=chatMsgs.length-1;
-        chatBusy=false;refresh();
+        chatBusy=false;chatStatus='';refresh();
         if(data.reply)void speakChatText(data.reply,replyIdx);
         return;
       }
-    }catch(e){toast('Нет связи с сервером')}
-    finally{chatBusy=false;refresh();}
+    }catch(e){chatErr='Нет связи с сервером';toast(chatErr)}
+    finally{chatBusy=false;chatStatus='';refresh();}
   };
   rec.start();
   refresh();
 }
+function chatDayLabel(dateStr){
+  if(!dateStr)return '';
+  const td=todayK();
+  if(dateStr===td)return 'Сегодня';
+  const y=new Date();y.setDate(y.getDate()-1);
+  const yk=y.getFullYear()+'-'+String(y.getMonth()+1).padStart(2,'0')+'-'+String(y.getDate()).padStart(2,'0');
+  if(dateStr===yk)return 'Вчера';
+  const m=String(dateStr).match(/^\d{4}-(\d{2})-(\d{2})$/);
+  if(!m)return dateStr;
+  const mn=['янв','фев','мар','апр','мая','июн','июл','авг','сен','окт','ноя','дек'];
+  return Number(m[2])+' '+(mn[Number(m[1])-1]||m[1]);
+}
+function chatTimeLabel(ts){
+  if(!ts)return '';
+  const d=new Date(ts);
+  if(isNaN(d.getTime()))return '';
+  return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+}
 async function loadChatHistory(silent){
-  if(TEST_MODE||DEMO_ENTRY)return;
+  if(TEST_MODE||DEMO_ENTRY){chatLoaded=true;chatLoading=false;if(tab==='chat'||tab==='thoughts')refresh();return}
+  chatLoading=true;chatErr='';
+  if(tab==='chat'||tab==='thoughts')refresh();
   try{
     const res=await fetch('/api/chat/history',{headers:syncHeaders(),cache:'no-store'});
-    if(!res.ok){if(!silent)toast(res.status===401?'Укажи API_TOKEN в настройках':'Ошибка загрузки чата');return}
+    if(!res.ok){
+      chatErr=res.status===401?'Нужен API_TOKEN в настройках (⚙)':('Ошибка сервера: '+res.status);
+      if(!silent)toast(chatErr);
+      return;
+    }
     const data=await res.json();
     if(data&&data.ok){
       chatMsgs=Array.isArray(data.messages)?data.messages:[];
       chatDigest=data.todayDigest||null;
       chatPending=data.pending||null;
-      chatLoaded=true;
-      if(tab==='chat'||tab==='thoughts')refresh();
+      chatErr='';
+    }else{
+      chatErr='Некорректный ответ сервера';
     }
-  }catch(e){if(!silent)toast('Нет связи с сервером')}
+  }catch(e){
+    chatErr='Нет связи с сервером';
+    if(!silent)toast(chatErr);
+  }finally{
+    chatLoaded=true;chatLoading=false;
+    if(tab==='chat'||tab==='thoughts')refresh();
+  }
 }
 function viewChat(){
-  let h='<div class="fr"><div class="pghd"><span class="pt">АГЕНТ</span><span class="pd">чат · память · действия</span><button type="button" class="mini" data-a="chat-refresh" title="Обновить">↻</button></div>'+
-    '<div class="chat-acts">'+
-      '<button type="button" class="pri" data-a="chat-daily"'+(chatBusy?' disabled':'')+'>✦ ИТОГ ДНЯ</button>'+
-      '<button type="button" class="'+(chatVoiceAuto?'on':'')+'" data-a="chat-voice-toggle">🔊 ГОЛОС'+(chatVoiceAuto?' ВКЛ':'')+'</button>'+
-      '<button type="button" data-a="chat-memory">ПАМЯТЬ</button>'+
-      '<button type="button" data-a="chat-import">↑ GEMINI</button>'+
-      '<button type="button" data-a="chat-old">ГРАФЫ</button>'+
+  const stTxt=chatRecording?('запись · '+chatRecSec+'с'):(chatBusy?(chatStatus||'думаю…'):(chatLoading?'обновляю…':'в сети'));
+  const stCls=(chatRecording||chatBusy)?'ch-sub live':'ch-sub';
+  let h='<div class="chat-shell">'+
+    '<div class="chat-hd">'+
+      '<div class="ch-id">'+
+        '<svg class="brandspin" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="#fff" stroke-width="2.4" stroke-dasharray="2.1 2.25"/></svg>'+
+        '<div class="ch-meta"><b>АГЕНТ</b><span class="'+stCls+'">'+esc(stTxt)+'</span></div>'+
+      '</div>'+
+      '<div class="ch-btns">'+
+        '<button type="button" data-a="chat-daily"'+(chatBusy?' disabled':'')+'>✦ ИТОГ</button>'+
+        '<button type="button" class="ico'+(chatVoiceAuto?' on':'')+'" data-a="chat-voice-toggle" title="Автоозвучка ответов">🔊</button>'+
+        '<button type="button" class="ico" data-a="chat-menu" title="Ещё">⋯</button>'+
+      '</div>'+
     '</div>';
   if(chatDigest){
-    h+='<div class="chat-digest"><b>ИТОГ СЕГОДНЯ</b>'+esc(chatDigest)+'</div>';
+    h+='<div class="chat-digest-bar"><b>ИТОГ СЕГОДНЯ</b>'+esc(chatDigest)+'</div>';
   }
   h+='<div class="chat-list" id="chatList">';
-  if(!chatLoaded&&!DEMO_ENTRY&&!TEST_MODE){
-    h+='<div class="empty">Загружаю диалог…</div>';
-  }else if(!chatMsgs.length){
-    h+='<div class="empty">Напиши агенту всё что угодно — или попроси создать задачу, проект, этап, цель, привычку, доску Brainstorm или обновить память. Любые изменения — через подтверждение.</div>';
+  if(chatErr){
+    h+='<div class="chat-err"><span>'+esc(chatErr)+'</span><div class="ce-btns"><button type="button" data-a="chat-refresh">Повторить</button><button type="button" data-a="settings">⚙</button></div></div>';
+  }
+  if(chatLoading&&!chatMsgs.length){
+    h+='<div class="chat-empty">Загружаю диалог…</div>';
+  }else if(!chatMsgs.length&&!chatErr){
+    h+='<div class="chat-empty"><b>Личный агент ASTROSAND</b>Пиши текстом или жми микрофон — отвечу с учётом всей твоей памяти. Могу создавать задачи, проекты, цели, привычки и доски Brainstorm через подтверждение.</div>';
   }else{
+    let prevDay='';
     chatMsgs.forEach((m,idx)=>{
+      const dk=m.date||(m.ts?String(m.ts).slice(0,10):'');
+      if(dk&&dk!==prevDay){
+        prevDay=dk;
+        h+='<div class="chat-day">'+esc(chatDayLabel(dk))+'</div>';
+      }
       const isDaily=m.meta&&m.meta.kind==='daily';
       const cls=isDaily?'cmsg daily':(m.role==='user'?'cmsg u':'cmsg a');
       const tag=isDaily?'<span class="cm-tag">✦ итог дня'+(m.meta.ref?' · '+esc(m.meta.ref):'')+'</span>':'';
-      const play=(m.role==='assistant'&&m.text)?'<div><button type="button" class="cm-play'+(chatPlayingIdx===idx?' on':'')+'" data-a="chat-speak" data-i="'+idx+'">'+(chatTtsBusy===idx?'…':(chatPlayingIdx===idx?'■ стоп':'🔊 слушать'))+'</button></div>':'';
-      h+='<div class="'+cls+'">'+tag+esc(m.text)+play+'</div>';
+      const tm=chatTimeLabel(m.ts);
+      const play=(m.role==='assistant'&&m.text)?'<button type="button" class="cm-play'+(chatPlayingIdx===idx?' on':'')+'" data-a="chat-speak" data-i="'+idx+'">'+(chatTtsBusy===idx?'…':(chatPlayingIdx===idx?'■ стоп':'🔊 слушать'))+'</button>':'';
+      const ft=(play||tm)?'<div class="cm-ft">'+play+(tm?'<span>'+tm+'</span>':'')+'</div>':'';
+      h+='<div class="'+cls+'">'+tag+esc(m.text)+ft+'</div>';
     });
   }
-  if(chatBusy)h+='<div class="cmsg a" style="opacity:.6">думаю…</div>';
+  if(chatBusy){
+    h+='<div class="cmsg a typing"><span class="cdot-wrap"><i></i><i></i><i></i></span><span>'+esc(chatStatus||'Думаю…')+'</span></div>';
+  }
   h+='</div>';
   if(chatPending){
-    h+='<div class="cprop"><div class="cp-hd">АГЕНТ ПРЕДЛАГАЕТ ('+chatPending.count+')</div>'+
+    h+='<div class="cprop"><div class="cp-hd">Подтверди действие ('+chatPending.count+')</div>'+
       '<div class="cp-body">'+esc(chatPending.preview||'')+'</div>'+
-      '<div class="cp-btns"><button type="button" class="pri" data-a="chat-ok"'+(chatBusy?' disabled':'')+'>✓ ПОДТВЕРДИТЬ</button>'+
-      '<button type="button" data-a="chat-no"'+(chatBusy?' disabled':'')+'>✕ ОТМЕНА</button></div></div>';
+      '<div class="cp-btns"><button type="button" class="pri" data-a="chat-ok"'+(chatBusy?' disabled':'')+'>✓ Подтвердить</button>'+
+      '<button type="button" data-a="chat-no"'+(chatBusy?' disabled':'')+'>✕ Отмена</button></div></div>';
   }
-  h+='<div class="chat-bar"><textarea id="chatIn" rows="1" maxlength="4000" placeholder="Напиши агенту или задачу…"'+(chatBusy?' disabled':'')+'></textarea>'+
-    '<button type="button" class="mic'+(chatRecording?' rec':'')+'" data-a="chat-mic"'+(chatBusy?' disabled':'')+' aria-label="Голос">'+(chatRecording?('■ '+chatRecSec+'с'):'🎙')+'</button>'+
-    '<button type="button" data-a="chat-send"'+(chatBusy?' disabled':'')+' aria-label="Отправить">→</button></div></div>';
+  const micSvg='<svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/></svg>';
+  h+='<div class="chat-bar">'+
+    '<textarea id="chatIn" rows="1" maxlength="4000" placeholder="Сообщение…"'+(chatBusy?' disabled':'')+'></textarea>'+
+    '<button type="button" class="mic'+(chatRecording?' rec':'')+'" data-a="chat-mic"'+(chatBusy?' disabled':'')+' aria-label="Голос">'+(chatRecording?('■ '+chatRecSec+'с'):micSvg)+'</button>'+
+    '<button type="button" class="send" data-a="chat-send"'+(chatBusy?' disabled':'')+' aria-label="Отправить">↑</button>'+
+  '</div></div>';
   return h;
+}
+function openChatMenu(){
+  const {sheet,close}=openModal(
+    '<h3>ЧАТ И ПАМЯТЬ</h3><div class="colbtns">'+
+      '<button id="cmMem">Память (папки и архивы)</button>'+
+      '<button id="cmImp">↑ Импорт контекста из Gemini</button>'+
+      '<button id="cmRef">↻ Обновить диалог</button>'+
+      '<button id="cmOld">Старые графы «Мысли»</button>'+
+      '<button id="cmSet">⚙ Настройки (API_TOKEN)</button>'+
+    '</div><button class="full" id="cmNo" style="margin-top:10px">Закрыть</button>'
+  );
+  sheet.querySelector('#cmNo').onclick=close;
+  sheet.querySelector('#cmMem').onclick=()=>{close();void openChatMemory()};
+  sheet.querySelector('#cmImp').onclick=()=>{close();openChatImport()};
+  sheet.querySelector('#cmRef').onclick=()=>{close();void loadChatHistory(false)};
+  sheet.querySelector('#cmOld').onclick=()=>{close();chatOldThoughts=true;refresh();window.scrollTo(0,0)};
+  sheet.querySelector('#cmSet').onclick=()=>{close();settingsModal()};
 }
 async function sendChatMsg(){
   if(chatBusy)return;
@@ -4124,25 +4222,27 @@ async function sendChatMsg(){
   if(DEMO_ENTRY||TEST_MODE){toast('В демо/тесте агент отключён');return}
   primeChatAudio();
   inp.value='';
+  chatLoaded=true;chatErr='';chatStatus='Думаю…';
   chatMsgs.push({role:'user',text:txt,date:todayK(),ts:new Date().toISOString(),meta:null});
   chatBusy=true;refresh();
   try{
     const res=await fetch('/api/chat',{method:'POST',headers:syncHeaders(),body:JSON.stringify({text:txt})});
     const data=await res.json().catch(()=>({}));
     if(!res.ok){
-      toast(res.status===401?'Укажи API_TOKEN в настройках':('Ошибка: '+(data.error||res.status)));
+      const emsg=res.status===401?'Нужен API_TOKEN в настройках (⚙)':('Ошибка: '+(data.error||res.status));
+      chatErr=emsg;toast(emsg);
     }else{
       chatMsgs.push({role:'assistant',text:data.reply||'',date:todayK(),ts:new Date().toISOString(),meta:null});
       if(data.proposal)chatPending=data.proposal;
       if(chatVoiceAuto&&data.reply){
         const replyIdx=chatMsgs.length-1;
-        chatBusy=false;refresh();
+        chatBusy=false;chatStatus='';refresh();
         void speakChatText(data.reply,replyIdx);
         return;
       }
     }
-  }catch(e){toast('Нет связи с сервером')}
-  finally{chatBusy=false;refresh();}
+  }catch(e){chatErr='Нет связи с сервером';toast(chatErr)}
+  finally{chatBusy=false;chatStatus='';refresh();}
 }
 async function confirmChatProposal(reject){
   if(!chatPending||chatBusy)return;
@@ -4213,6 +4313,12 @@ function openChatImport(){
 document.addEventListener('keydown',ev=>{
   if(ev.target&&ev.target.id==='chatIn'&&ev.key==='Enter'&&!ev.shiftKey){
     ev.preventDefault();sendChatMsg();
+  }
+});
+document.addEventListener('input',ev=>{
+  if(ev.target&&ev.target.id==='chatIn'){
+    ev.target.style.height='auto';
+    ev.target.style.height=Math.min(110,ev.target.scrollHeight)+'px';
   }
 });
 function thoughtById(id){return (S.thoughts||[]).find(t=>t.id===id)}
@@ -6006,8 +6112,10 @@ function refresh(){
   else if(tab==='summary')bodyHTML=viewSummary();
   else if(tab==='chat'||tab==='thoughts')bodyHTML=chatOldThoughts?viewThoughts():viewChat();
   else bodyHTML=viewSpheres();
-  const showTop=true;
+  const inChat=(tab==='chat'||tab==='thoughts')&&!chatOldThoughts;
+  const showTop=!inChat;
   document.body.classList.remove('in-brain');
+  document.body.classList.toggle('in-chat',inChat);
   $('#screen').innerHTML=(showTop?renderTopbar():'')+bodyHTML;
   if(tab==='spheres'&&!sphereOpen)mountCanvas('discSlot',cvDisc);
   if(tab==='spheres'&&sphereOpen){prepDirDisc();mountCanvas('dirDiscSlot',cvDir);setTimeout(paintDirSandStrip,0);}
@@ -6038,9 +6146,10 @@ document.addEventListener('click',ev=>{
     case 'tab':
       if(tab==='brain'||brainView)syncFromStorage();
       tab=el.dataset.v;selSphere=null;sphereOpen=null;projOpen=null;dirOpen=null;brainView=null;
-      if(tab==='chat'){chatOldThoughts=false;if(!chatLoaded)loadChatHistory(true);}
+      if(tab==='chat'){chatOldThoughts=false;if(!chatLoaded&&!chatLoading)loadChatHistory(true);}
       refresh();window.scrollTo(0,0);
       break;
+    case 'chat-menu': openChatMenu(); break;
     case 'chat-send': sendChatMsg(); break;
     case 'chat-mic': toggleVoiceRec(); break;
     case 'chat-speak': {const idx=Number(el.dataset.i);if(chatMsgs[idx])void speakChatText(chatMsgs[idx].text,idx);break;}
@@ -6747,6 +6856,7 @@ function boot(){
   ensureSummaries();
   refresh();
   if(!DEMO_ENTRY)pullRemoteState(true);
+  if(tab==='chat'&&!chatLoaded&&!chatLoading)loadChatHistory(true);
   startBgDust();
   playSplash();
   if(DEMO_ENTRY){setTimeout(()=>startTour(true),2350)}
