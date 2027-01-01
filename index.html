@@ -4068,6 +4068,9 @@ function rebuildPropLabel(act){
   }else if(act.type==='add_event'){
     const dt=act.date||td;
     act.label='Событие (+1'+(dt!==td?(' · '+cpDateTag(dt)):'')+'): '+(act.text||'')+(act.sphereLabel||'');
+  }else if(act.type==='add_task'&&act.done){
+    const dt=act.date||td;
+    act.label='Событие (+1'+(dt!==td?(' · '+cpDateTag(dt)):'')+'): '+(act.text||'')+(act.sphereLabel||'');
   }else if(act.type==='add_task'&&!act.done){
     const slot=cpTaskSlot(act);
     const lbl={today:'сегодня',tomorrow:'завтра',later:'потом',someday:'когда-нибудь'}[slot];
@@ -4379,7 +4382,7 @@ function viewChat(){
         const dtLbl=cpDateTag(act.date)==='вчера'?'вч':'сег';
         adj='<button type="button" class="cp-adj" data-a="chat-prop-date" data-i="'+i+'" title="Сегодня или вчера">'+dtLbl+'</button>'+
           '<button type="button" class="cp-adj" data-a="chat-prop-mood" data-i="'+i+'" title="Изменить самочувствие">↻</button>';
-      }else if(act.type==='add_event'){
+      }else if(act.type==='add_event'||(act.type==='add_task'&&act.done)){
         const dtLbl=cpDateTag(act.date)==='вчера'?'вч':'сег';
         adj='<button type="button" class="cp-adj" data-a="chat-prop-date" data-i="'+i+'" title="Сегодня или вчера">'+dtLbl+'</button>';
       }else if(act.type==='add_task'&&!act.done){

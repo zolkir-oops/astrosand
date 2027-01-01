@@ -220,6 +220,27 @@ export function createMemory(dataDir, todayFn = () => new Date().toISOString().s
     appendJsonl(chatFile, { role: 'system', text: '---', meta: { kind: 'reset' } });
   }
 
+  function getRecentThread(limit = 6, maxAgeMin = 90) {
+    const rows = readChatRows();
+    let start = 0;
+    for (let i = rows.length - 1; i >= 0; i--) {
+      if (rows[i].meta?.kind === 'reset') { start = i + 1; break; }
+    }
+    const cutoff = Date.now() - maxAgeMin * 60_000;
+    const recent = rows.slice(start).filter((r) => (
+      r.role !== 'system'
+      && r.meta?.kind !== 'daily'
+      && r.meta?.kind !== 'reset'
+      && Date.parse(r.ts || 0) >= cutoff
+    ));
+    return recent.slice(-limit).map((r) => ({
+      role: r.role === 'assistant' ? 'assistant' : 'user',
+      text: r.text,
+      ts: r.ts,
+      meta: r.meta || null,
+    }));
+  }
+
   function getLastActiveTopic(maxAgeMin = 45) {
     const rows = readChatRows();
     let start = 0;
@@ -694,6 +715,7 @@ export function createMemory(dataDir, todayFn = () => new Date().toISOString().s
     appendChat,
     resetChatThread,
     getLastActiveTopic,
+    getRecentThread,
     getFocusedChat,
     getFocusedFoldersContext,
     getRecentChat,

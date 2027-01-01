@@ -201,11 +201,11 @@ ${trackerBlock}`;
     return String(out || '').trim() || 'Слышу тебя. Расскажешь чуть подробнее?';
   }
 
-  async function extractBackground(text, ctx) {
+  async function extractBackground(text, ctx, recentThread = [], assistantReply = '') {
     const yesterday = shiftIsoDate(ctx.date, -1);
     const tomorrow = shiftIsoDate(ctx.date, 1);
     const system = `Ты тихий фоновый агент-парсер ASTROSAND. Сегодня: ${ctx.date}. Вчера: ${yesterday}. Завтра: ${tomorrow}.
-Определи, попросил ли пользователь выполнить конкретные действия в приложении или сообщил о факте (выполненная задача/привычка, случившееся событие, самочувствие, прогресс по цели).
+Определи, попросил ли пользователь выполнить конкретные действия в приложении, сообщил о факте (выполненная задача/привычка, случившееся событие, самочувствие, прогресс по цели), либо спросил «что добавим из голосового / занеси это» — и тогда синхронизируйся с недавним диалогом и ответом ассистента.
 Верни СТРОГО JSON без markdown:
 {
   "actions": [ ... ],
@@ -232,10 +232,11 @@ ${trackerBlock}`;
 17. {"type":"update_memory","folder":"ТОЧНОЕ название из existingFolders","summary":"необязательно","note":"факт для добавления"}
 
 СТРОГИЕ ПРАВИЛА:
-- Для обычного разговора, размышлений, вопросов, жалоб или спокойного вечера БЕЗ явного действия/факта возвращай "actions": []. НЕ создавай задачи из проходных мыслей!
+- Если пользователь ссылается на прошлые сообщения/голосовое («что добавим из голосового», «занеси это», «убери X и добавь остальное») ИЛИ в блоке «Ответ ассистента» явно перечислены конкретные пункты для подтверждения («жми подтверждение ниже», «отметить привычку…», «поставить настроение…», «добавить задачу…») — извлеки ИМЕННО ЭТИ действия, опираясь на недавний диалог + текущее сообщение + ответ ассистента!
+- Для обычного разговора, размышлений, жалоб или спокойного вечера (когда пользователь НЕ просил ничего записывать/разбирать И ответ ассистента НЕ предлагает конкретные действия) возвращай "actions": []. НЕ создавай задачи из проходных мыслей!
 - НЕ раскладывай слова в «Мысли/Заряжает/Благодарности».
 - Отрицания («не делал», «передумал», «пока не надо») игнорируй.
-- СТРОГО для "complete_task": возвращай ТОЛЬКО если пользователь ЯВНО назвал саму суть этой конкретной задачи в текущем сообщении (например, «сделал X», «съездил в X»). НИКОГДА не закрывай задачу по косвенному совпадению (например, «гулял с девушкой» НЕ закрывает задачу «Съездил в Бургерную с девушкой»!).
+- СТРОГО для "complete_task": возвращай ТОЛЬКО если пользователь ЯВНО назвал саму суть этой конкретной задачи в текущем сообщении или недавнем голосовом (например, «сделал X», «съездил в X»). НИКОГДА не закрывай задачу по косвенному совпадению (например, «гулял с девушкой» НЕ закрывает задачу «Съездил в Бургерную с девушкой»!).
 - Распределение по датам:
   * Планы на завтра («завтра на подработку», «завтра созвон») → add_task с "fieldId":"later","date":"${tomorrow}".
   * Прошедшее за вчера («вчера сделал йогу», «вчера было тяжело») → "date":"${yesterday}".
@@ -253,7 +254,23 @@ ${trackerBlock}`;
 Папки Brainstorm: ${JSON.stringify(ctx.brainFolders)}
 existingFolders: ${JSON.stringify(ctx.folderTitles)}`;
 
-    const out = await callAI({ model: fastModel, system, user: text, temperature: 0.1, maxTokens: 900 });
+    const recentText = Array.isArray(recentThread) && recentThread.length
+      ? recentThread
+        .map((m) => `${m.role === 'assistant' ? 'Ассистент' : 'Пользователь'}: ${String(m.text || '').slice(0, 500)}`)
+        .join('\n')
+        .slice(-2500)
+      : '';
+    const parts = [];
+    if (recentText) {
+      parts.push(`Недавние реплики диалога (для контекста ссылок вроде «из голосового» / «добавь это»):\n${recentText}`);
+    }
+    parts.push(`Текущее сообщение пользователя:\n${text}`);
+    if (String(assistantReply || '').trim()) {
+      parts.push(`Ответ ассистента:\n${String(assistantReply).trim().slice(0, 1200)}`);
+    }
+    const userPayload = parts.join('\n\n');
+
+    const out = await callAI({ model: fastModel, system, user: userPayload, temperature: 0.1, maxTokens: 900 });
     return extractJson(out);
   }
 
@@ -824,6 +841,10 @@ existingFolders: ${JSON.stringify(ctx.folderTitles)}`;
             if (item.date !== undefined && ISO_DATE_RE.test(String(item.date))) act.date = String(item.date);
             act.label = eventLabel(act.text, act.sphereLabel, act.date || p.date, p.date);
           }
+          if (act.type === 'add_task' && act.done) {
+            if (item.date !== undefined && ISO_DATE_RE.test(String(item.date))) act.date = String(item.date);
+            act.label = taskLabel(act.text, act.fieldId, act.date || p.date, true, act.sphereLabel, p.date);
+          }
           if (act.type === 'add_task' && !act.done) {
             if (['today', 'later', 'someday'].includes(item.fieldId)) act.fieldId = item.fieldId;
             if (Object.prototype.hasOwnProperty.call(item, 'date')) {
@@ -874,10 +895,12 @@ existingFolders: ${JSON.stringify(ctx.folderTitles)}`;
         : [memory.detectTopic ? memory.detectTopic(clean, prevTopic) : 'общее'];
     }
     const primaryTopic = activeTopics[0] || 'общее';
-    const [reply, bg] = await Promise.all([
-      replyLive(clean, ctx, activeTopics),
-      extractBackground(clean, ctx).catch((e) => { console.warn('[companion] bg err:', e.message); return null; }),
-    ]);
+    const recentThread = memory.getRecentThread ? memory.getRecentThread(6, 90) : [];
+    const reply = await replyLive(clean, ctx, activeTopics);
+    const bg = await extractBackground(clean, ctx, recentThread, reply)
+      .catch((e) => { console.warn('[companion] bg err:', e.message); return null; });
+    const recentUserTexts = recentThread.filter((m) => m.role === 'user').slice(-3).map((m) => m.text);
+    const matchUserText = [clean, ...recentUserTexts].join(' ');
     const metaTag = activeTopics.length > 1
       ? { topic: primaryTopic, topics: activeTopics }
       : { topic: primaryTopic };
@@ -886,7 +909,7 @@ existingFolders: ${JSON.stringify(ctx.folderTitles)}`;
     if (bg) {
       (Array.isArray(bg.signals) ? bg.signals : []).forEach((s) => memory.appendSignal(s?.type, s?.text, s?.topic));
     }
-    const prop = bg ? buildProposal(bg, ctx, storeFile, clean) : null;
+    const prop = bg ? buildProposal(bg, ctx, storeFile, matchUserText) : null;
     return { reply, proposal: prop, updatedFolders: [], topic: primaryTopic, topics: activeTopics };
   }
 
