@@ -1319,6 +1319,39 @@ async function handleTelegramUpdate(update) {
       if (chatId && msgId) await tgCall('editMessageReplyMarkup', { chat_id: chatId, message_id: msgId, reply_markup: { inline_keyboard: [] } }).catch(() => {});
       return;
     }
+    if (data.startsWith('topic_set:')) {
+      if (role !== 'owner') {
+        await tgCall('answerCallbackQuery', { callback_query_id: cq.id, text: 'Доступно только владельцу' });
+        return;
+      }
+      const nextId = data.slice(10).trim().toLowerCase();
+      const found = (memory.TOPICS || []).find((t) => t.id === nextId);
+      if (!found) {
+        await tgCall('answerCallbackQuery', { callback_query_id: cq.id, text: 'Неизвестная тема' });
+        return;
+      }
+      if (!stCheck.meta || typeof stCheck.meta !== 'object') stCheck.meta = {};
+      stCheck.meta.chatTopic = found.id;
+      saveStore(stCheck, STATE_FILE);
+      const kb = [];
+      const list = memory.TOPICS || [];
+      for (let i = 0; i < list.length; i += 3) {
+        kb.push(list.slice(i, i + 3).map((t) => ({
+          text: `${t.id === found.id ? '✓ ' : ''}${t.label}`,
+          callback_data: `topic_set:${t.id}`,
+        })));
+      }
+      await tgCall('answerCallbackQuery', { callback_query_id: cq.id, text: `Фокус: ${found.label}` });
+      if (chatId && msgId) {
+        await tgCall('editMessageText', {
+          chat_id: chatId,
+          message_id: msgId,
+          text: `Фокус диалога: ${found.label}\nВыбери тему, чтобы я держал в памяти только её:`,
+          reply_markup: { inline_keyboard: kb },
+        }).catch(() => {});
+      }
+      return;
+    }
     if (data.startsWith('tts_say:')) {
       const txt = TTS_CACHE.get(data.slice(8));
       if (!txt) {
@@ -1493,7 +1526,7 @@ async function handleTelegramUpdate(update) {
         : mime.includes('webm') ? 'webm'
         : 'ogg';
       const transcribed = await transcribeAudio(audioBuf, `voice.${ext}`, mime);
-      const r = await companion.handleMessage(transcribed, targetFile);
+      const r = await companion.handleMessage(transcribed, targetFile, { topic: st0.meta?.chatTopic || 'auto' });
       const ttsId = cacheTtsText(r.reply);
       const kb = [];
       if (r.proposal) {
@@ -1575,8 +1608,55 @@ async function handleTelegramUpdate(update) {
       : undefined;
     await tgCall('sendMessage', {
       chat_id: chatId,
-      text: `${demoPrefix}Привет. Я твой агент ASTROSAND: пиши или записывай голосовые — отвечу с учётом всей памяти (и голосом тоже). Могу управлять задачами, проектами, этапами, привычками, целями, настроением, досками Brainstorm и памятью — всегда через подтверждение.\n\nКоманды:\n/voice — автоозвучка ответов на текст\n/day — собрать итог дня в базу памяти\n/today — что на сегодня\n/checkin — вечерний чек-ин\n/folders — список папок памяти\n/summary — итог месяца от ИИ\n/backup — скачать базу (.json)\n/login — сменить режим`,
+      text: `${demoPrefix}Привет. Я твой агент ASTROSAND: пиши или записывай голосовые — отвечу с учётом всей памяти (и голосом тоже). Могу управлять задачами, проектами, этапами, привычками, целями, настроением, досками Brainstorm и памятью — всегда через подтверждение.\n\nКоманды:\n/topic — фокус темы\n/new — начать новую ветку\n/voice — автоозвучка ответов на текст\n/day — собрать итог дня в базу памяти\n/today — что на сегодня\n/checkin — вечерний чек-ин\n/folders — список папок памяти\n/summary — итог месяца от ИИ\n/backup — скачать базу (.json)\n/login — сменить режим`,
       reply_markup: replyMarkup,
+    });
+    return;
+  }
+
+  if (text === '/new') {
+    if (role !== 'owner') {
+      await tgCall('sendMessage', { chat_id: chatId, text: 'Команда доступна только владельцу.' });
+      return;
+    }
+    memory.resetChatThread();
+    await tgCall('sendMessage', {
+      chat_id: chatId,
+      text: '↺ Начал новую чистую ветку. Прошлая тема убрана из оперативки, история в базе сохранена.',
+    });
+    return;
+  }
+
+  if (text === '/topic' || text.startsWith('/topic ')) {
+    if (role !== 'owner') {
+      await tgCall('sendMessage', { chat_id: chatId, text: 'Команда доступна только владельцу.' });
+      return;
+    }
+    const topics = memory.TOPICS || [];
+    const arg = text.slice(6).trim().toLowerCase();
+    if (arg) {
+      const hit = topics.find((t) => t.id === arg || t.label.toLowerCase() === arg);
+      if (hit) {
+        if (!st0.meta || typeof st0.meta !== 'object') st0.meta = {};
+        st0.meta.chatTopic = hit.id;
+        saveStore(st0, STATE_FILE);
+        await tgCall('sendMessage', { chat_id: chatId, text: `Фокус диалога: ${hit.label}` });
+        return;
+      }
+    }
+    const cur = st0.meta?.chatTopic || 'auto';
+    const curLabel = topics.find((t) => t.id === cur)?.label || 'Авто';
+    const kb = [];
+    for (let i = 0; i < topics.length; i += 3) {
+      kb.push(topics.slice(i, i + 3).map((t) => ({
+        text: `${t.id === cur ? '✓ ' : ''}${t.label}`,
+        callback_data: `topic_set:${t.id}`,
+      })));
+    }
+    await tgCall('sendMessage', {
+      chat_id: chatId,
+      text: `Фокус диалога: ${curLabel}\nВыбери тему, чтобы я держал в памяти только её:`,
+      reply_markup: { inline_keyboard: kb },
     });
     return;
   }
@@ -1718,7 +1798,7 @@ async function handleTelegramUpdate(update) {
   }
 
   await tgCall('sendChatAction', { chat_id: chatId, action: 'typing' });
-  const r = await companion.handleMessage(text, targetFile);
+  const r = await companion.handleMessage(text, targetFile, { topic: st0.meta?.chatTopic || 'auto' });
   const ttsId = cacheTtsText(r.reply);
   const kb = [];
   if (r.proposal) {
@@ -2017,9 +2097,12 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 200, result);
       }
       if (urlPath === '/api/chat/history' && req.method === 'GET') {
+        const curStore = loadStore();
         return sendJson(res, 200, {
           ok: true,
           date: todayK(),
+          activeTopic: curStore.meta?.chatTopic || 'auto',
+          topics: (memory.TOPICS || []).map(({ id, label }) => ({ id, label })),
           messages: memory.getChatHistory(60, 14),
           todayDigest: memory.readDailyArchive(todayK()),
           pending: companion.getLatestPending(),
@@ -2029,12 +2112,36 @@ const server = http.createServer(async (req, res) => {
         const result = await companion.summarizeDay(STATE_FILE);
         return sendJson(res, 200, result);
       }
+      if (urlPath === '/api/chat/reset' && req.method === 'POST') {
+        const body = JSON.parse((await readBody(req)) || '{}');
+        memory.resetChatThread();
+        if (body.resetTopic) {
+          const curStore = loadStore();
+          if (!curStore.meta || typeof curStore.meta !== 'object') curStore.meta = {};
+          curStore.meta.chatTopic = 'auto';
+          saveStore(curStore);
+        }
+        return sendJson(res, 200, { ok: true });
+      }
+      if (urlPath === '/api/chat/topic' && req.method === 'POST') {
+        const body = JSON.parse((await readBody(req)) || '{}');
+        const rawTopic = String(body.topic || '').trim().toLowerCase();
+        const found = (memory.TOPICS || []).find((t) => t.id === rawTopic);
+        if (!found) return sendJson(res, 400, { ok: false, error: 'invalid topic' });
+        const curStore = loadStore();
+        if (!curStore.meta || typeof curStore.meta !== 'object') curStore.meta = {};
+        curStore.meta.chatTopic = found.id;
+        saveStore(curStore);
+        return sendJson(res, 200, { ok: true, topic: found.id });
+      }
       if (urlPath === '/api/chat' && req.method === 'POST') {
         const body = JSON.parse((await readBody(req)) || '{}');
         if (!String(body.text || '').trim()) return sendJson(res, 400, { ok: false, error: 'empty text' });
-        const r = await companion.handleMessage(body.text, STATE_FILE);
+        const reqTopic = body.topic || loadStore().meta?.chatTopic || 'auto';
+        const r = await companion.handleMessage(body.text, STATE_FILE, { topic: reqTopic });
         return sendJson(res, 200, {
           ok: true,
+          topic: r.topic,
           reply: r.reply,
           proposal: r.proposal
             ? {
@@ -2052,12 +2159,14 @@ const server = http.createServer(async (req, res) => {
         let audioBuf;
         let mime = 'audio/ogg';
         let wantChat = urlObj.searchParams.get('chat') === '1';
+        let bodyTopic = '';
         if (ct.includes('application/json')) {
           const body = JSON.parse((await readBody(req, 20_000_000)) || '{}');
           if (!body.audioBase64) return sendJson(res, 400, { ok: false, error: 'empty audio' });
           audioBuf = Buffer.from(String(body.audioBase64), 'base64');
           mime = String(body.mimeType || 'audio/ogg').toLowerCase();
           if (body.chat === true) wantChat = true;
+          if (typeof body.topic === 'string') bodyTopic = body.topic;
         } else {
           audioBuf = await readBinaryBody(req, 15_000_000);
           if (ct.startsWith('audio/') || ct.startsWith('video/')) mime = ct.split(';')[0].trim();
@@ -2070,9 +2179,11 @@ const server = http.createServer(async (req, res) => {
           : 'ogg';
         const text = await transcribeAudio(audioBuf, `voice.${ext}`, mime);
         if (!wantChat) return sendJson(res, 200, { ok: true, text });
-        const r = await companion.handleMessage(text, STATE_FILE);
+        const reqTopic = urlObj.searchParams.get('topic') || bodyTopic || loadStore().meta?.chatTopic || 'auto';
+        const r = await companion.handleMessage(text, STATE_FILE, { topic: reqTopic });
         return sendJson(res, 200, {
           ok: true,
+          topic: r.topic,
           text,
           reply: r.reply,
           proposal: r.proposal

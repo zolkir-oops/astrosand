@@ -52,6 +52,72 @@ function buildMarkdown(meta, summary, notes) {
   return parts.join('\n').trimEnd() + '\n';
 }
 
+export const TOPICS = [
+  { id: 'auto', label: 'Авто', folders: [], tracker: true },
+  { id: 'дела', label: 'Дела', folders: [], tracker: true },
+  { id: 'отношения', label: 'Отношения', folders: ['Отношения', 'Семья и окружение'], tracker: false },
+  { id: 'проекты', label: 'Проекты', folders: ['ASTROSAND', 'Идеи и бэклог'], tracker: true },
+  { id: 'дом', label: 'Дом', folders: ['Дом и ремонт'], tracker: true },
+  { id: 'блог', label: 'Блог', folders: ['Блог и рилсы', 'Творчество и визуал'], tracker: true },
+  { id: 'работа', label: 'Работа', folders: ['Работа и карьера', 'Финансы'], tracker: true },
+  { id: 'здоровье', label: 'Здоровье', folders: ['Тело и спорт', 'Менталка и фокус', 'Режим и привычки'], tracker: true },
+  { id: 'переезд', label: 'Переезд', folders: ['Переезд и документы', 'Отдых и поездки'], tracker: false },
+];
+
+const SPECIFIC_TOPIC_IDS = new Set(TOPICS.filter((t) => t.id !== 'auto').map((t) => t.id));
+
+const TOPIC_RULES = [
+  { id: 'отношения', re: /девушк|ссор|обид|подруг|ревн|отношен|вдво|люблю|разлук|скуч|подар|мам|сестр|семь|родител|расста|свидан|нежност|холод|конфликт/gi },
+  { id: 'дом', re: /дом|комнат|квартир|ремонт|ков[её]р|стен[аыу]|постер|комод|мебел|кроват|перегородк|давыдков|диван|штор|плитк|обо[ий]|краск|свет|интерьер|уборк|кухн/gi },
+  { id: 'проекты', re: /astrosand|астросенд|проект|этап|доск|brainstorm|брейнсторм|фич|баг|сервер|бот|деплой|код|бэклог|иде[яюи]\s+для\s+прилож|память\s+ии/gi },
+  { id: 'блог', re: /рилс|блог|подписчик|просмотр|сценари|личный бренд|ролик|видео|монтаж|съемк|съёмк|обложк|кадр|контент|youtube|ютуб|инст|comfy|комфи|визуал|трек|музык/gi },
+  { id: 'работа', re: /работ|арт.?актив|карьер|ваканс|резюме|уйти|увол|стажир|клиент|деньг|долг|кредит|финанс|зарплат|бюджет|подушк|накопл|страховк|сплит|аренд|рефинанс|оплат|заказчик/gi },
+  { id: 'здоровье', re: /тревог|сдвг|фокус|концентр|ментал|депресс|выгор|апат|терап|психолог|сон|спат|ночь|режим|снюс|кур[ию]|алкогол|похмел|ежовик|привыч|бег|пробеж|йог|спорт|тело|изжог|желчн|перелом|зуб|болит|врач|здоров|устал/gi },
+  { id: 'переезд', re: /вьетнам|дананг|далат|таиланд|парагва|армени|переезд|эмиграц|загран|повестк|воинск|апостил|гостайн|визаран|отдых|отпуск|поездк|билет|виз[ауы]/gi },
+  { id: 'дела', re: /задач|дел[ао]|сегодня|завтра|напомн|список|цель|цели|трекер|план\s+на|выполнил|сделал|перенеси|удали\s+задач|отметь|самочувств|настроен/gi },
+];
+
+const NOISE_RE = /^(привет|хай|здравствуй|ку|тест(\s+(голоса|связи|микрофона|\d+))?|проверка(\s+(голоса|связи|микрофона))?|раз\s+два(\s+три)?|ок|окей|ладно|ясно|понял|понятно|ага|угу|да|нет|спс|спасибо|хорошо|отлично|норм|супер|круто|класс|ура|ой|хм|ммм)$/;
+
+export function detectTopic(text, fallbackTopic = 'общее') {
+  const s = String(text || '');
+  let bestId = '';
+  let bestScore = 0;
+  for (const r of TOPIC_RULES) {
+    const m = s.match(r.re);
+    const sc = m ? m.length : 0;
+    if (sc > bestScore) {
+      bestScore = sc;
+      bestId = r.id;
+    }
+  }
+  return bestScore > 0 ? bestId : (fallbackTopic || 'общее');
+}
+
+export function isNoiseMessage(text) {
+  const raw = String(text || '').replace(/^🎙\s*/, '').trim();
+  if (!raw) return true;
+  const norm = raw
+    .toLowerCase()
+    .replace(/ё/g, 'е')
+    .replace(/[^a-zа-я0-9\s]/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!norm) return true;
+  if (NOISE_RE.test(norm)) return true;
+  if (norm.length < 12 && !detectTopic(raw, '')) return true;
+  return false;
+}
+
+function normNote(s) {
+  return String(s || '')
+    .replace(/\[\[[^\]]+\]\]/g, '')
+    .toLowerCase()
+    .replace(/ё/g, 'е')
+    .replace(/[^a-zа-я0-9]+/gi, ' ')
+    .trim();
+}
+
 export function createMemory(dataDir, todayFn = () => new Date().toISOString().slice(0, 10)) {
   const memDir = path.join(dataDir, 'memory');
   const foldersDir = path.join(memDir, 'folders');
@@ -87,8 +153,24 @@ export function createMemory(dataDir, todayFn = () => new Date().toISOString().s
     const nextSummary = (patch.summary && (!pinned || patch.force)) ? String(patch.summary).trim() : (prev?.summary || '');
     let nextNotes = prev?.notes || '';
     if (patch.note) {
-      const line = `- ${todayFn()}: ${String(patch.note).trim()}`;
-      nextNotes = nextNotes ? `${nextNotes}\n${line}` : line;
+      const today = todayFn();
+      const rawNote = String(patch.note).trim();
+      const candidateNorm = normNote(rawNote);
+      const todayPrefix = `- ${today}: `;
+      const isDup = Boolean(candidateNorm) && nextNotes.split(/\r?\n/).some((existingLine) => {
+        if (!existingLine.startsWith(todayPrefix)) return false;
+        const exNorm = normNote(existingLine.slice(todayPrefix.length));
+        if (!exNorm) return false;
+        if (exNorm === candidateNorm) return true;
+        if (exNorm.length >= 20 && candidateNorm.length >= 20) {
+          return exNorm.includes(candidateNorm) || candidateNorm.includes(exNorm);
+        }
+        return false;
+      });
+      if (!isDup) {
+        const line = `${todayPrefix}${rawNote}`;
+        nextNotes = nextNotes ? `${nextNotes}\n${line}` : line;
+      }
     }
     const md = buildMarkdown(meta, nextSummary, nextNotes);
     const file = folderPath(meta.title);
@@ -125,12 +207,147 @@ export function createMemory(dataDir, todayFn = () => new Date().toISOString().s
     appendJsonl(chatFile, { role, text: String(text || '').slice(0, 4000), ...(meta ? { meta } : {}) });
   }
 
-  function getRecentChat(limit = 14, days = 7) {
+  function readChatRows() {
     if (!fs.existsSync(chatFile)) return [];
-    const cutoff = Date.now() - days * 86400_000;
-    const rows = fs.readFileSync(chatFile, 'utf8').split(/\r?\n/).filter(Boolean).map((l) => {
+    return fs.readFileSync(chatFile, 'utf8').split(/\r?\n/).filter(Boolean).map((l) => {
       try { return JSON.parse(l); } catch { return null; }
-    }).filter((r) => r && r.text && Date.parse(r.ts || 0) >= cutoff);
+    }).filter((r) => r && r.text);
+  }
+
+  function resetChatThread() {
+    appendJsonl(chatFile, { role: 'system', text: '---', meta: { kind: 'reset' } });
+  }
+
+  function getLastActiveTopic(maxAgeMin = 45) {
+    const rows = readChatRows();
+    let start = 0;
+    for (let i = rows.length - 1; i >= 0; i--) {
+      if (rows[i].meta?.kind === 'reset') { start = i + 1; break; }
+    }
+    const cutoff = Date.now() - maxAgeMin * 60_000;
+    for (let i = rows.length - 1; i >= start; i--) {
+      const r = rows[i];
+      if (r.role === 'system' || r.meta?.kind === 'daily' || r.meta?.kind === 'reset') continue;
+      if (Date.parse(r.ts || 0) < cutoff) return 'общее';
+      const tp = r.meta?.topic;
+      if (tp && SPECIFIC_TOPIC_IDS.has(tp)) return tp;
+      return 'общее';
+    }
+    return 'общее';
+  }
+
+  function getFocusedChat(activeTopic, limit = 10, maxAgeHours = 36) {
+    const rows = readChatRows();
+    let start = 0;
+    for (let i = rows.length - 1; i >= 0; i--) {
+      if (rows[i].meta?.kind === 'reset') { start = i + 1; break; }
+    }
+    const cutoff = Date.now() - maxAgeHours * 3600_000;
+    const windowRows = rows.slice(start).filter((r) => (
+      r.role !== 'system'
+      && r.meta?.kind !== 'daily'
+      && r.meta?.kind !== 'reset'
+      && Date.parse(r.ts || 0) >= cutoff
+    ));
+    if (!windowRows.length) return [];
+
+    let filtered = [];
+    const tp = activeTopic && SPECIFIC_TOPIC_IDS.has(activeTopic) ? activeTopic : 'общее';
+    if (tp !== 'общее') {
+      const matchTimes = windowRows
+        .filter((r) => r.meta?.topic === tp)
+        .map((r) => Date.parse(r.ts || 0))
+        .filter((t) => !Number.isNaN(t));
+      filtered = windowRows.filter((r) => {
+        const rt = r.meta?.topic;
+        if (rt === tp) return true;
+        if (!rt || rt === 'общее') {
+          const ts = Date.parse(r.ts || 0);
+          if (Number.isNaN(ts) || !matchTimes.length) return false;
+          return matchTimes.some((mt) => Math.abs(ts - mt) <= 45 * 60_000);
+        }
+        return false;
+      });
+    } else {
+      for (let i = windowRows.length - 1; i >= 0; i--) {
+        const r = windowRows[i];
+        const rt = r.meta?.topic;
+        if (!rt || rt === 'общее') filtered.unshift(r);
+        else break;
+      }
+    }
+    return filtered.slice(-limit).map((r) => ({
+      role: r.role === 'assistant' ? 'assistant' : 'user',
+      content: r.text,
+    }));
+  }
+
+  function getFocusedFoldersContext(activeTopic, userText, maxChars = 2800) {
+    const folders = listFolders();
+    const byTitle = (t) => folders.find((f) => String(f.meta.title || '').toLowerCase() === String(t).toLowerCase());
+    const cleanLinks = (s) => String(s || '').replace(/\s*\[\[[^\]]+\]\]/g, '').trim();
+    const ql = String(userText || '').toLowerCase();
+    const emotionalOrChoice = /устал|бесит|бросит|забит|уйти|увол|накрыв|раздраж|ссор|обид|тревог|резк|застрял|не знаю|сомнев|выгор|огненн|переключ|опять|снова|долг|кредит|боюсь|стыд|тяжело|пусто|одинок|плохо|хуже|страш|ревн|злюсь|вымороз|задолбал|надоел/.test(ql);
+
+    const targetTitles = [];
+    const pushTitle = (t) => {
+      if (t && !targetTitles.some((x) => x.toLowerCase() === t.toLowerCase())) targetTitles.push(t);
+    };
+
+    const topicDef = TOPICS.find((t) => t.id === activeTopic);
+    if (topicDef?.folders?.length) topicDef.folders.forEach(pushTitle);
+    const detected = detectTopic(userText, '');
+    if (activeTopic === 'общее' && detected && detected !== activeTopic) {
+      const secDef = TOPICS.find((t) => t.id === detected);
+      if (secDef?.folders?.length) pushTitle(secDef.folders[0]);
+    }
+
+    const blocks = [];
+    const includedNames = new Set();
+    let used = 0;
+    const addBlock = (title, bodyText, cap) => {
+      const body = cleanLinks(bodyText).slice(0, cap).trim();
+      if (!body || used >= maxChars) return;
+      const chunk = `### ${title}\n${body.slice(0, maxChars - used)}`;
+      blocks.push(chunk);
+      used += chunk.length + 2;
+      includedNames.add(title.toLowerCase());
+    };
+
+    const prof = byTitle('Профиль');
+    if (prof?.summary) addBlock('Профиль', prof.summary, 260);
+
+    for (const nm of targetTitles) {
+      const f = byTitle(nm);
+      if (!f) continue;
+      const sumPart = f.summary ? cleanLinks(f.summary).slice(0, 350) : '';
+      const notesClean = f.notes ? cleanLinks(f.notes) : '';
+      const notesPart = notesClean.length > 650 ? ('… ' + notesClean.slice(-650)) : notesClean;
+      const combined = [sumPart, notesPart ? `Заметки:\n${notesPart}` : ''].filter(Boolean).join('\n');
+      if (combined) addBlock(f.meta.title || nm, combined, 1050);
+    }
+
+    if (emotionalOrChoice) {
+      const drv = byTitle('Карта драйверов');
+      if (drv?.notes && !includedNames.has('карта драйверов')) addBlock('Карта драйверов', drv.notes, 450);
+      const dec = byTitle('Решения');
+      if (dec?.notes && !includedNames.has('решения')) addBlock('Решения', dec.notes, 400);
+    }
+
+    const otherTitles = folders
+      .map((f) => String(f.meta.title || '').trim())
+      .filter((t) => t && t.toLowerCase() !== 'правила ии' && !includedNames.has(t.toLowerCase()));
+
+    return {
+      focusedBlock: blocks.join('\n\n'),
+      otherTitles,
+      focusedNames: [...includedNames],
+    };
+  }
+
+  function getRecentChat(limit = 14, days = 7) {
+    const cutoff = Date.now() - days * 86400_000;
+    const rows = readChatRows().filter((r) => r.role !== 'system' && Date.parse(r.ts || 0) >= cutoff);
     return rows.slice(-limit).map((r) => ({ role: r.role === 'assistant' ? 'assistant' : 'user', content: r.text }));
   }
 
@@ -381,15 +598,12 @@ export function createMemory(dataDir, todayFn = () => new Date().toISOString().s
   }
 
   function getChatHistory(limit = 50, days = 14) {
-    if (!fs.existsSync(chatFile)) return [];
     const cutoff = Date.now() - days * 86400_000;
-    const rows = fs.readFileSync(chatFile, 'utf8').split(/\r?\n/).filter(Boolean).map((l) => {
-      try { return JSON.parse(l); } catch { return null; }
-    }).filter((r) => r && r.text && Date.parse(r.ts || 0) >= cutoff);
+    const rows = readChatRows().filter((r) => Date.parse(r.ts || 0) >= cutoff);
     return rows.slice(-limit).map((r) => ({
       ts: r.ts,
       date: r.date || String(r.ts || '').slice(0, 10),
-      role: r.role === 'assistant' ? 'assistant' : 'user',
+      role: r.role === 'system' ? 'system' : (r.role === 'assistant' ? 'assistant' : 'user'),
       text: r.text,
       meta: r.meta || null,
     }));
@@ -439,5 +653,33 @@ export function createMemory(dataDir, todayFn = () => new Date().toISOString().s
     return sec ? sec[2].trim() : null;
   }
 
-  return { memDir, foldersDir, archiveDir, readFolder, writeFolder, listFolders, listArchiveNames, exportBundle, importBundle, getFoldersDigest, appendChat, getRecentChat, getChatHistory, getTodayChat, upsertDailyArchive, readDailyArchive, appendSignal, readArchive, lookupArchive, getRelevantFolderNotes };
+  return {
+    memDir,
+    foldersDir,
+    archiveDir,
+    TOPICS,
+    detectTopic,
+    isNoiseMessage,
+    readFolder,
+    writeFolder,
+    listFolders,
+    listArchiveNames,
+    exportBundle,
+    importBundle,
+    getFoldersDigest,
+    appendChat,
+    resetChatThread,
+    getLastActiveTopic,
+    getFocusedChat,
+    getFocusedFoldersContext,
+    getRecentChat,
+    getChatHistory,
+    getTodayChat,
+    upsertDailyArchive,
+    readDailyArchive,
+    appendSignal,
+    readArchive,
+    lookupArchive,
+    getRelevantFolderNotes,
+  };
 }

@@ -112,13 +112,20 @@ export function createCompanion({
     };
   }
 
-  async function replyLive(text, ctx) {
+  async function replyLive(text, ctx, activeTopic = 'общее') {
     const lowMoodNote = ctx.todayMood !== null && ctx.todayMood <= 1
       ? 'Сегодня у пользователя тяжёлое/подавленное состояние — НЕ давай советов и НЕ предлагай задачи, просто будь рядом по-человечески.'
       : '';
-    const relevantNotes = memory.getRelevantFolderNotes ? memory.getRelevantFolderNotes(text, 2400) : '';
-    const notesBlock = relevantNotes
-      ? `\nРелевантные заметки из твоей памяти о Кирилле (используй естественно, без фраз «по данным из архива»):\n${relevantNotes}\n`
+    const topicsList = Array.isArray(memory.TOPICS) ? memory.TOPICS : [];
+    const topicMeta = topicsList.find((t) => t.id === activeTopic) || { id: 'общее', label: 'Общее', tracker: true };
+    const focusCtx = memory.getFocusedFoldersContext
+      ? memory.getFocusedFoldersContext(activeTopic, text, 2800)
+      : { focusedBlock: memory.getRelevantFolderNotes ? memory.getRelevantFolderNotes(text, 2400) : '', otherTitles: [] };
+    const memoryBlock = focusCtx.focusedBlock
+      ? `\nФокусная память по теме (${topicMeta.label}):\n${focusCtx.focusedBlock}\n`
+      : '';
+    const otherBlock = focusCtx.otherTitles?.length
+      ? `\nОстальные папки (не трогай без запроса): ${focusCtx.otherTitles.join(', ')}\n`
       : '';
     const archiveHit = memory.lookupArchive ? memory.lookupArchive(text, 1, 3400) : '';
     const archiveBlock = archiveHit
@@ -132,17 +139,10 @@ export function createCompanion({
       '- Коротко: 2–4 предложения. Без лести, моралей, списков и эмодзи.',
       '- Не тащи прошлое в обычный разговор; доставай его только при реальном повторе или импульсивном шаге.',
     ].join('\n');
-    const system = `Сегодня: ${ctx.date}. ${lowMoodNote}
-Правила общения (из Правила ИИ.md):
-${toneBlock}
-Ты полноценный агент внутри ASTROSAND: ты можешь создавать и менять задачи, события, привычки, направления, проекты, этапы, заметки проектов, цели, настроение, доски Brainstorm и обновлять папки памяти — для любых изменений снизу под твоим ответом автоматически появится карточка подтверждения.
-НЕ говори «я не умею менять трекер» и НЕ раскладывай обычные мысли в категории «Мысли / Заряжает / Благодарности». Если пользователь попросил действие в приложении — кратко подтверди, что подготовил его, и скажи нажать подтверждение ниже.
-Если в памяти ниже есть похожая прошлая ситуация или принятое решение — подсвети это естественно, без канцелярита и фраз «по данным из архива».
-
-Краткий обзор папок (.md):
-${ctx.folders || 'пока пусто'}
-${notesBlock}${archiveBlock}
-Текущий трекер:
+    const mentionsTracker = /задач|дел|привыч|цел|проект|этап|доск|трекер|напомн|сегодня/i.test(text);
+    const includeFullTracker = topicMeta.tracker !== false || mentionsTracker;
+    const trackerBlock = includeFullTracker
+      ? `Текущий трекер:
 - Сферы: ${ctx.spheres.map((s) => s.name).join(', ') || 'нет'}
 - Направления: ${ctx.directions.map((x) => x.name).join(', ') || 'нет'}
 - Проекты: ${ctx.projects.map((p) => p.name).join(', ') || 'нет'}
@@ -150,17 +150,40 @@ ${notesBlock}${archiveBlock}
 - Выполнено сегодня: ${ctx.doneTodayTasks.map((t) => t.text).join('; ') || 'нет'}
 - Привычки сегодня: ${ctx.habits.map((h) => `${h.name}(${h.doneToday ? '✓' : '○'})`).join(', ') || 'нет'}
 - Цели: ${ctx.goals.slice(0, 8).map((g) => `${g.name} (${g.current}/${g.target} ${g.unit})`).join('; ') || 'нет'}
+- Недавнее самочувствие: ${ctx.moods.join(', ') || 'нет'}`
+      : `Контекст состояния:
 - Недавнее самочувствие: ${ctx.moods.join(', ') || 'нет'}`;
 
-    const history = memory.getRecentChat(14, 7);
+    const system = `Сегодня: ${ctx.date}. ${lowMoodNote}
+Правила общения (из Правила ИИ.md):
+${toneBlock}
+Текущий фокус диалога: ${topicMeta.label} (${activeTopic}). Держи фокус СТРОГО на этой теме. Не приплетай посторонние сферы, старые незавершённые дела или другие папки памяти, если Кирилл сам о них не заговорил.
+Ты полноценный агент внутри ASTROSAND: ты можешь создавать и менять задачи, события, привычки, направления, проекты, этапы, заметки проектов, цели, настроение, доски Brainstorm и обновлять папки памяти — для любых изменений снизу под твоим ответом автоматически появится карточка подтверждения.
+НЕ говори «я не умею менять трекер» и НЕ раскладывай обычные мысли в категории «Мысли / Заряжает / Благодарности». Если пользователь попросил действие в приложении — кратко подтверди, что подготовил его, и скажи нажать подтверждение ниже.
+Если в памяти ниже есть похожая прошлая ситуация или принятое решение — подсвети это естественно, без канцелярита и фраз «по данным из архива».
+${memoryBlock}${otherBlock}${archiveBlock}
+${trackerBlock}`;
+
+    const history = memory.getFocusedChat
+      ? memory.getFocusedChat(activeTopic, 10, 36)
+      : memory.getRecentChat(14, 7);
     const messages = [...history, { role: 'user', content: text }];
-    const out = await callAI({
+    let out = await callAI({
       model: companionModel,
       system,
       messages,
       temperature: 0.65,
-      maxTokens: 1000,
+      maxTokens: 2400,
     });
+    if (!String(out || '').trim() && fastModel && fastModel !== companionModel) {
+      out = await callAI({
+        model: fastModel,
+        system,
+        messages,
+        temperature: 0.55,
+        maxTokens: 800,
+      });
+    }
     return String(out || '').trim() || 'Слышу тебя. Расскажешь чуть подробнее?';
   }
 
@@ -678,21 +701,32 @@ existingFolders: ${JSON.stringify(ctx.folderTitles)}`;
     return { ok: true };
   }
 
-  async function handleMessage(text, storeFile) {
+  async function handleMessage(text, storeFile, opts = {}) {
     const clean = String(text || '').trim();
     const store = loadStore(storeFile);
     const ctx = buildContext(store);
+    const pinned = String(opts?.topic || 'auto').trim().toLowerCase();
+    const validIds = (Array.isArray(memory.TOPICS) ? memory.TOPICS : [])
+      .filter((t) => t.id !== 'auto')
+      .map((t) => t.id);
+    let activeTopic;
+    if (validIds.includes(pinned)) {
+      activeTopic = pinned;
+    } else {
+      const prevTopic = memory.getLastActiveTopic ? memory.getLastActiveTopic(45) : 'общее';
+      activeTopic = memory.detectTopic ? memory.detectTopic(clean, prevTopic) : 'общее';
+    }
     const [reply, bg] = await Promise.all([
-      replyLive(clean, ctx),
+      replyLive(clean, ctx, activeTopic),
       extractBackground(clean, ctx).catch((e) => { console.warn('[companion] bg err:', e.message); return null; }),
     ]);
-    memory.appendChat('user', clean);
-    memory.appendChat('assistant', reply);
+    memory.appendChat('user', clean, { topic: activeTopic });
+    memory.appendChat('assistant', reply, { topic: activeTopic });
     if (bg) {
       (Array.isArray(bg.signals) ? bg.signals : []).forEach((s) => memory.appendSignal(s?.type, s?.text, s?.topic));
     }
     const prop = bg ? buildProposal(bg, ctx, storeFile) : null;
-    return { reply, proposal: prop, updatedFolders: [] };
+    return { reply, proposal: prop, updatedFolders: [], topic: activeTopic };
   }
 
   async function summarizeDay(storeFile) {
@@ -700,28 +734,46 @@ existingFolders: ${JSON.stringify(ctx.folderTitles)}`;
     const ctx = buildContext(store);
     const d = ctx.date;
     const todayMsgs = memory.getTodayChat ? memory.getTodayChat(d) : [];
-    const userChats = todayMsgs.filter((m) => !m.meta || m.meta.kind !== 'daily');
+    const rawChats = todayMsgs.filter((m) => (
+      m.role !== 'system'
+      && (!m.meta || (m.meta.kind !== 'daily' && m.meta.kind !== 'reset'))
+    ));
+    const meaningfulChats = [];
+    for (let i = 0; i < rawChats.length; i++) {
+      const m = rawChats[i];
+      if (m.role === 'user' && memory.isNoiseMessage && memory.isNoiseMessage(m.text)) {
+        if (i + 1 < rawChats.length && rawChats[i + 1].role === 'assistant') i++;
+        continue;
+      }
+      meaningfulChats.push(m);
+    }
     const habitsDone = ctx.habits.filter((h) => h.doneToday).map((h) => h.name);
-    const hasActivity = userChats.length > 0 || ctx.doneTodayTasks.length > 0 || habitsDone.length > 0 || ctx.todayMood !== null;
-    if (!hasActivity) {
-      return { ok: true, empty: true, reply: 'Сегодня пока не было диалогов и событий — подводить итог рано.' };
+    const hasTrackerActivity = ctx.doneTodayTasks.length > 0 || habitsDone.length > 0 || ctx.todayMood !== null;
+    if (!meaningfulChats.length && !hasTrackerActivity) {
+      return {
+        ok: true,
+        empty: true,
+        reply: rawChats.length
+          ? 'Сегодня были только короткие технические/тестовые реплики — сохранять в базу пока нечего.'
+          : 'Сегодня пока не было диалогов и событий — подводить итог рано.',
+      };
     }
 
-    const transcript = userChats
-      .map((m) => `${m.role === 'assistant' ? 'ИИ' : 'Кирилл'}: ${m.text}`)
+    const transcript = meaningfulChats
+      .map((m) => `[${m.meta?.topic || 'общее'}] ${m.role === 'assistant' ? 'ИИ' : 'Кирилл'}: ${m.text}`)
       .join('\n')
       .slice(-8000);
 
     const system = `Ты подводишь единый итог дня для личной базы ASTROSAND. Сегодня: ${d}.
 Верни СТРОГО JSON без markdown:
 {
-  "daySummary": "Связный итог дня (3–6 предложений: что произошло, ключевые решения/ощущения/мысли, без воды)",
-  "folderUpdates": [{"folder": "ТОЧНОЕ название из списка existingFolders", "note": "1 конкретный факт/итог для этой папки", "summary": ""}],
+  "daySummary": "Итог дня по темам списком буллитов, например:\\n- **Дом:** 1–3 чётких предложения\\n- **Проекты:** 1–3 чётких предложения\\n(полностью игнорируй приветствия, тесты и пустой шум)",
+  "folderUpdates": [{"folder": "ТОЧНОЕ название из списка existingFolders", "note": "1 конкретный долговечный факт/решение", "summary": ""}],
   "reply": "Короткий человеческий итог для ответа Кириллу (2–4 предложения, на «ты», без канцелярита и эмодзи)"
 }
 Правила:
 - НЕ раскладывай в категории «Мысли/Заряжает/Благодарности».
-- В "folderUpdates" включай ТОЛЬКО точные названия из existingFolders (максимум 3 папки, только если реально был важный факт по теме). Не выдумывай новые папки!
+- В "folderUpdates" включай ТОЛЬКО точные названия из existingFolders (максимум 3 папки) и ТОЛЬКО если сегодня реально произошёл долговечный факт, решение или заметный сдвиг. Если был обычный разговор без важных фактов — возвращай "folderUpdates": []. Не выдумывай пустые заметки и новые папки!
 - existingFolders: ${JSON.stringify(ctx.folderTitles)}`;
 
     const user = `Переписка за ${d}:

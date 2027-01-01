@@ -682,6 +682,13 @@ body.in-chat #screen{height:100%;display:flex;flex-direction:column;min-height:0
 .chat-hd .ch-btns button.on{background:rgba(255,255,255,.16);border-color:var(--tx);color:#fff}
 .chat-hd .ch-btns button.ico{width:32px;padding:0;font-size:14px}
 .chat-hd .ch-btns button:disabled{opacity:.4;cursor:default}
+.chat-topics{flex:none;display:flex;align-items:center;gap:6px;padding:6px 10px;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;border-bottom:1px solid var(--ln2);background:rgba(5,7,8,.82)}
+.chat-topics::-webkit-scrollbar{display:none}
+.chat-topics button{flex:none;border:1px solid var(--ln);background:rgba(255,255,255,.03);color:#bfc6c9;border-radius:999px;padding:5px 10px;font-family:var(--text);font-size:12px;line-height:1.1;text-transform:none;letter-spacing:0;cursor:pointer;white-space:nowrap}
+.chat-topics button.on{background:var(--tx);border-color:var(--tx);color:#000;font-weight:700}
+.chat-topics button.rst{border-style:dashed;color:#d6dde0}
+.chat-sep{align-self:stretch;display:flex;align-items:center;gap:8px;margin:6px 4px;font-family:"Share Tech Mono",monospace;font-size:9px;letter-spacing:.12em;text-transform:uppercase;color:var(--mt)}
+.chat-sep::before,.chat-sep::after{content:"";flex:1;border-top:1px dashed var(--ln2)}
 .chat-digest-bar{flex:none;margin:8px 10px 0;padding:8px 11px;border:1px dashed var(--ln);border-radius:12px;background:rgba(255,255,255,.03);font-family:var(--text);font-size:12px;line-height:1.4;color:#bfc6c9;text-transform:none;letter-spacing:0;max-height:68px;overflow:hidden}
 .chat-digest-bar b{display:inline;font-family:"Share Tech Mono",monospace;font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;color:#fff;margin-right:6px}
 .chat-list{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column;gap:8px;padding:12px 12px 14px;text-transform:none;letter-spacing:0;font-family:var(--text)}
@@ -2243,27 +2250,6 @@ function stickerModal(id){
     close();
     textModal('ТЕКСТ СТИКЕРА',st.text,v=>{st.text=v;save();refresh()},140);
   };
-  sheet.querySelector('#stArch').onclick=()=>{close();archiveStickerModal(st)};
-}
-
-function spherePickSheet(title,onPick){
-  const spheres=activeSpheres();
-  const {sheet,close}=openModal(
-    '<h3>'+esc(title)+'</h3><label>Выбери сферу</label>'+
-    '<div class="sphchips" id="spPick">'+spheres.map(s=>'<button data-sp="'+s.id+'">'+shapeSVG(s.shape,12)+'<span>'+esc(s.name)+'</span></button>').join('')+'</div>'+
-    '<button class="full" id="spPickCancel" style="margin-top:14px">Отмена</button>'
-  );
-  sheet.querySelector('#spPick').addEventListener('click',ev=>{
-    const b=ev.target.closest('[data-sp]');if(!b)return;
-    close();onPick(b.dataset.sp);
-  });
-  sheet.querySelector('#spPickCancel').onclick=close;
-}
-
-function archiveStickerModal(st){
-  const {sheet,close}=openModal(
-    '<h3>В АРХИВ</h3><p class="note">'+esc(st.text)+'</p>'+
-    '<label>Папка архива</label>'+
     '<div class="sphchips" id="asFolders"><button data-af="" class="'+(st.archFolderId?'':'on')+'">без папки</button>'+
       S.archFolders.map(f=>'<button data-af="'+f.id+'" class="'+(st.archFolderId===f.id?'on':'')+'">'+esc(f.name)+'</button>').join('')+
     '</div>'+
@@ -3970,7 +3956,33 @@ function viewThoughts(){
   return h;
 }
 /* ================= агент / чат ================= */
+const CHAT_TOPICS=[{id:'auto',label:'Авто'},{id:'дела',label:'Дела'},{id:'отношения',label:'Отношения'},{id:'проекты',label:'Проекты'},{id:'дом',label:'Дом'},{id:'блог',label:'Блог'},{id:'работа',label:'Работа'},{id:'здоровье',label:'Здоровье'},{id:'переезд',label:'Переезд'}];
 let chatMsgs=[],chatLoaded=false,chatLoading=false,chatErr='',chatStatus='',chatBusy=false,chatPending=null,chatDigest=null,chatOldThoughts=false;
+let chatTopic='auto',chatDetectedTopic='';
+try{const savedT=localStorage.getItem('astrosand-chat-topic');if(savedT&&CHAT_TOPICS.some(t=>t.id===savedT))chatTopic=savedT;}catch(e){}
+function chatTopicLabel(id){const f=CHAT_TOPICS.find(t=>t.id===id);return f?f.label:(id||'');}
+function setChatTopic(id){
+  if(!id||!CHAT_TOPICS.some(t=>t.id===id))return;
+  chatTopic=id;
+  if(id!=='auto')chatDetectedTopic='';
+  try{localStorage.setItem('astrosand-chat-topic',id)}catch(e){}
+  refresh();
+  if(!DEMO_ENTRY&&!TEST_MODE){
+    fetch('/api/chat/topic',{method:'POST',headers:syncHeaders(),body:JSON.stringify({topic:id})}).catch(()=>{});
+  }
+}
+async function resetChatThread(){
+  if(chatBusy)return;
+  if(DEMO_ENTRY||TEST_MODE){toast('В демо/тесте недоступно');return}
+  try{
+    const res=await fetch('/api/chat/reset',{method:'POST',headers:syncHeaders(),body:JSON.stringify({})});
+    if(!res.ok){toast(res.status===401?'Укажи API_TOKEN в настройках':'Ошибка сброса ('+res.status+')');return}
+    chatMsgs.push({role:'system',text:'---',date:todayK(),ts:new Date().toISOString(),meta:{kind:'reset'}});
+    chatDetectedTopic='';
+    toast('Новая чистая тема');
+    refresh();
+  }catch(e){toast('Нет связи с сервером')}
+}
 let chatVoiceAuto=false;
 try{chatVoiceAuto=localStorage.getItem('astrosand-voice-auto')==='1'}catch(e){}
 let chatRec=null,chatRecChunks=[],chatRecording=false,chatRecSec=0,chatRecTick=null,chatAudio=null,chatAudioUrl=null,chatPlayingIdx=-1,chatTtsBusy=-1;
@@ -4070,14 +4082,15 @@ async function toggleVoiceRec(){
       const tk=getSyncToken();
       if(tk)hdrs['Authorization']='Bearer '+tk;
       hdrs['Content-Type']=usedMime;
-      const res=await fetch('/api/voice?chat=1',{method:'POST',headers:hdrs,body:blob});
+      const res=await fetch('/api/voice?chat=1&topic='+encodeURIComponent(chatTopic),{method:'POST',headers:hdrs,body:blob});
       const data=await res.json().catch(()=>({}));
       if(!res.ok){
         const emsg=res.status===401?'Нужен API_TOKEN в настройках (⚙)':('Ошибка голоса: '+(data.error||res.status));
         chatErr=emsg;toast(emsg);
       }else{
-        chatMsgs.push({role:'user',text:'🎙 '+(data.text||''),date:todayK(),ts:new Date().toISOString(),meta:null});
-        chatMsgs.push({role:'assistant',text:data.reply||'',date:todayK(),ts:new Date().toISOString(),meta:null});
+        if(data.topic)chatDetectedTopic=data.topic;
+        chatMsgs.push({role:'user',text:'🎙 '+(data.text||''),date:todayK(),ts:new Date().toISOString(),meta:{topic:data.topic||''}});
+        chatMsgs.push({role:'assistant',text:data.reply||'',date:todayK(),ts:new Date().toISOString(),meta:{topic:data.topic||''}});
         if(data.proposal)chatPending=data.proposal;
         const replyIdx=chatMsgs.length-1;
         chatBusy=false;chatStatus='';refresh();
@@ -4124,6 +4137,10 @@ async function loadChatHistory(silent){
       chatMsgs=Array.isArray(data.messages)?data.messages:[];
       chatDigest=data.todayDigest||null;
       chatPending=data.pending||null;
+      if(data.activeTopic&&CHAT_TOPICS.some(t=>t.id===data.activeTopic)){
+        chatTopic=data.activeTopic;
+        try{localStorage.setItem('astrosand-chat-topic',chatTopic)}catch(e){}
+      }
       chatErr='';
     }else{
       chatErr='Некорректный ответ сервера';
@@ -4137,7 +4154,10 @@ async function loadChatHistory(silent){
   }
 }
 function viewChat(){
-  const stTxt=chatRecording?('запись · '+chatRecSec+'с'):(chatBusy?(chatStatus||'думаю…'):(chatLoading?'обновляю…':'в сети'));
+  const idleSub=chatTopic!=='auto'
+    ? ('фокус: '+chatTopicLabel(chatTopic))
+    : ((chatDetectedTopic&&chatDetectedTopic!=='общее')?('авто · '+chatTopicLabel(chatDetectedTopic)):'в сети');
+  const stTxt=chatRecording?('запись · '+chatRecSec+'с'):(chatBusy?(chatStatus||'думаю…'):(chatLoading?'обновляю…':idleSub));
   const stCls=(chatRecording||chatBusy)?'ch-sub live':'ch-sub';
   let h='<div class="chat-shell">'+
     '<div class="chat-hd">'+
@@ -4150,6 +4170,10 @@ function viewChat(){
         '<button type="button" class="ico'+(chatVoiceAuto?' on':'')+'" data-a="chat-voice-toggle" title="Автоозвучка ответов">🔊</button>'+
         '<button type="button" class="ico" data-a="chat-menu" title="Ещё">⋯</button>'+
       '</div>'+
+    '</div>'+
+    '<div class="chat-topics">'+
+      CHAT_TOPICS.map(t=>'<button type="button"'+(chatTopic===t.id?' class="on"':'')+' data-a="chat-topic" data-v="'+esc(t.id)+'">'+esc(t.label)+'</button>').join('')+
+      '<button type="button" class="rst" data-a="chat-reset"'+(chatBusy?' disabled':'')+'>↺ Новый</button>'+
     '</div>';
   if(chatDigest){
     h+='<div class="chat-digest-bar"><b>ИТОГ СЕГОДНЯ</b>'+esc(chatDigest)+'</div>';
@@ -4165,6 +4189,10 @@ function viewChat(){
   }else{
     let prevDay='';
     chatMsgs.forEach((m,idx)=>{
+      if(m.role==='system'&&m.meta&&m.meta.kind==='reset'){
+        h+='<div class="chat-sep"><span>новая тема</span></div>';
+        return;
+      }
       const dk=m.date||(m.ts?String(m.ts).slice(0,10):'');
       if(dk&&dk!==prevDay){
         prevDay=dk;
@@ -4226,13 +4254,14 @@ async function sendChatMsg(){
   chatMsgs.push({role:'user',text:txt,date:todayK(),ts:new Date().toISOString(),meta:null});
   chatBusy=true;refresh();
   try{
-    const res=await fetch('/api/chat',{method:'POST',headers:syncHeaders(),body:JSON.stringify({text:txt})});
+    const res=await fetch('/api/chat',{method:'POST',headers:syncHeaders(),body:JSON.stringify({text:txt,topic:chatTopic})});
     const data=await res.json().catch(()=>({}));
     if(!res.ok){
       const emsg=res.status===401?'Нужен API_TOKEN в настройках (⚙)':('Ошибка: '+(data.error||res.status));
       chatErr=emsg;toast(emsg);
     }else{
-      chatMsgs.push({role:'assistant',text:data.reply||'',date:todayK(),ts:new Date().toISOString(),meta:null});
+      if(data.topic)chatDetectedTopic=data.topic;
+      chatMsgs.push({role:'assistant',text:data.reply||'',date:todayK(),ts:new Date().toISOString(),meta:{topic:data.topic||''}});
       if(data.proposal)chatPending=data.proposal;
       if(chatVoiceAuto&&data.reply){
         const replyIdx=chatMsgs.length-1;
@@ -6150,6 +6179,8 @@ document.addEventListener('click',ev=>{
       refresh();window.scrollTo(0,0);
       break;
     case 'chat-menu': openChatMenu(); break;
+    case 'chat-topic': setChatTopic(el.dataset.v); break;
+    case 'chat-reset': void resetChatThread(); break;
     case 'chat-send': sendChatMsg(); break;
     case 'chat-mic': toggleVoiceRec(); break;
     case 'chat-speak': {const idx=Number(el.dataset.i);if(chatMsgs[idx])void speakChatText(chatMsgs[idx].text,idx);break;}
