@@ -4003,20 +4003,39 @@ function setChatTopic(id){
 }
 const CP_MOODS=['ужас','чуть плохо','чуть хорошо','очень хорошо'];
 const CP_FIELDS={today:'сегодня',later:'потом',someday:'когда-нибудь'};
-const CHAT_VOICES=[
-  {id:'ash',label:'Ash · мужской спокойный'},
-  {id:'onyx',label:'Onyx · мужской глубокий'},
-  {id:'echo',label:'Echo · мужской мягкий'},
-  {id:'verse',label:'Verse · мужской живой'},
-  {id:'nova',label:'Nova · женский тёплый'},
-  {id:'coral',label:'Coral · женский яркий'},
-  {id:'sage',label:'Sage · женский спокойный'},
-  {id:'shimmer',label:'Shimmer · женский мягкий'},
-  {id:'alloy',label:'Alloy · нейтральный'},
+let CHAT_VOICES=[
+  {id:'piper:ruslan',group:'Локально · 0 ₽ (Piper)',label:'Руслан · мужской (0 ₽)'},
+  {id:'piper:dmitri',group:'Локально · 0 ₽ (Piper)',label:'Дмитрий · мужской (0 ₽)'},
+  {id:'piper:denis',group:'Локально · 0 ₽ (Piper)',label:'Денис · мужской (0 ₽)'},
+  {id:'piper:irina',group:'Локально · 0 ₽ (Piper)',label:'Ирина · женский (0 ₽)'},
+  {id:'mai:lev',group:'Нативный русский · MAI 2.1 (~0.6 ₽)',label:'Лев · мужской (RU)'},
+  {id:'mai:masha',group:'Нативный русский · MAI 2.1 (~0.6 ₽)',label:'Маша · женский (RU)'},
+  {id:'mai:grant',group:'Нативный русский · MAI 2.1 (~0.6 ₽)',label:'Грант · мужской глубокий (RU)'},
+  {id:'mai:harper',group:'Нативный русский · MAI 2.1 (~0.6 ₽)',label:'Харпер · женский мягкий (RU)'},
+  {id:'el:Liam',group:'ElevenLabs v4 Turbo (~1.7 ₽)',label:'Liam · мужской живой'},
+  {id:'el:George',group:'ElevenLabs v4 Turbo (~1.7 ₽)',label:'George · мужской спокойный'},
+  {id:'el:Daniel',group:'ElevenLabs v4 Turbo (~1.7 ₽)',label:'Daniel · мужской уверенный'},
+  {id:'el:Brian',group:'ElevenLabs v4 Turbo (~1.7 ₽)',label:'Brian · мужской тёплый'},
+  {id:'el:Aria',group:'ElevenLabs v4 Turbo (~1.7 ₽)',label:'Aria · женский выразительный'},
+  {id:'el:Sarah',group:'ElevenLabs v4 Turbo (~1.7 ₽)',label:'Sarah · женский мягкий'},
+  {id:'el:Charlotte',group:'ElevenLabs v4 Turbo (~1.7 ₽)',label:'Charlotte · женский спокойный'},
+  {id:'gem:Charon',group:'Gemini 2.5 Flash (~1.3 ₽)',label:'Charon · мужской спокойный'},
+  {id:'gem:Puck',group:'Gemini 2.5 Flash (~1.3 ₽)',label:'Puck · мужской живой'},
+  {id:'gem:Fenrir',group:'Gemini 2.5 Flash (~1.3 ₽)',label:'Fenrir · мужской глубокий'},
+  {id:'gem:Aoede',group:'Gemini 2.5 Flash (~1.3 ₽)',label:'Aoede · женский тёплый'},
+  {id:'gem:Kore',group:'Gemini 2.5 Flash (~1.3 ₽)',label:'Kore · женский уверенный'},
+  {id:'mm:Casual_Guy',group:'MiniMax Speech 2.8 (~1.5 ₽)',label:'Casual Guy · разговорный'},
+  {id:'mm:Deep_Voice_Man',group:'MiniMax Speech 2.8 (~1.5 ₽)',label:'Deep Voice · баритон'},
+  {id:'mm:Calm_Woman',group:'MiniMax Speech 2.8 (~1.5 ₽)',label:'Calm Woman · спокойный'},
 ];
-let chatVoice='ash';
-try{const sv=localStorage.getItem('astrosand-tts-voice');if(sv&&CHAT_VOICES.some(v=>v.id===sv))chatVoice=sv;}catch(e){}
-function chatVoiceLabel(id){const f=CHAT_VOICES.find(v=>v.id===id);return f?f.label:(id||'ash');}
+let chatVoice='piper:ruslan';
+try{const sv=localStorage.getItem('astrosand-tts-voice');if(sv)chatVoice=sv;}catch(e){}
+function chatVoiceLabel(id){
+  const f=CHAT_VOICES.find(v=>v.id===id);
+  if(f)return f.label;
+  if(String(id||'').startsWith('el:'))return 'ElevenLabs · '+String(id).slice(3);
+  return id||'piper:ruslan';
+}
 function cpDateTag(dt){
   const td=(chatPending&&chatPending.date)||todayK();
   const yd=(chatPending&&chatPending.yesterday)||backK(1);
@@ -4292,7 +4311,8 @@ async function loadChatHistory(silent){
         chatTopic=data.activeTopic;
         try{localStorage.setItem('astrosand-chat-topic',chatTopic)}catch(e){}
       }
-      if(data.ttsVoice&&CHAT_VOICES.some(v=>v.id===data.ttsVoice)){
+      if(Array.isArray(data.ttsVoices)&&data.ttsVoices.length)CHAT_VOICES=data.ttsVoices;
+      if(data.ttsVoice){
         chatVoice=data.ttsVoice;
         try{localStorage.setItem('astrosand-tts-voice',chatVoice)}catch(e){}
       }
@@ -4408,16 +4428,33 @@ function viewChat(){
   return h;
 }
 function openChatVoiceModal(){
-  const rows=CHAT_VOICES.map(v=>
-    '<div style="display:flex;align-items:center;gap:6px;margin-bottom:6px">'+
-      '<button type="button" data-vsel="'+esc(v.id)+'" style="flex:1;text-align:left;'+(chatVoice===v.id?'background:var(--tx);color:#000;border-color:var(--tx);font-weight:700':'')+'">'+(chatVoice===v.id?'✓ ':'')+esc(v.label)+'</button>'+
-      '<button type="button" data-vplay="'+esc(v.id)+'" style="width:42px;flex:none" title="Послушать">▶</button>'+
-    '</div>'
-  ).join('');
-  const {sheet,close}=openModal('<h3>ГОЛОС ОТВЕТА</h3><div style="max-height:55vh;overflow-y:auto">'+rows+'</div><button class="full" id="cvClose" style="margin-top:10px">Закрыть</button>');
-  sheet.querySelector('#cvClose').onclick=close;
-  sheet.querySelectorAll('[data-vsel]').forEach(b=>b.onclick=()=>{
-    const vid=b.dataset.vsel;
+  const groups=[];
+  const seen={};
+  CHAT_VOICES.forEach(v=>{
+    const g=v.group||'Голоса';
+    if(!seen[g]){seen[g]=[];groups.push(g);}
+    seen[g].push(v);
+  });
+  const sampleTxt='Привет! Как прошёл твой день? Я могу помочь с делами или просто поговорить.';
+  const listHtml=groups.map(g=>{
+    const rows=seen[g].map(v=>
+      '<div style="display:flex;align-items:center;gap:6px;margin-bottom:5px">'+
+        '<button type="button" data-vsel="'+esc(v.id)+'" style="flex:1;text-align:left;font-size:12px;padding:8px 10px;'+(chatVoice===v.id?'background:var(--tx);color:#000;border-color:var(--tx);font-weight:700':'')+'">'+(chatVoice===v.id?'✓ ':'')+esc(v.label)+'</button>'+
+        '<button type="button" data-vplay="'+esc(v.id)+'" style="width:40px;flex:none;padding:8px 0" title="Послушать">▶</button>'+
+      '</div>'
+    ).join('');
+    return '<div style="margin:10px 0 4px;font-size:10px;color:var(--mt);letter-spacing:.08em;text-transform:uppercase">'+esc(g)+'</div>'+rows;
+  }).join('');
+  const customVal=String(chatVoice||'').startsWith('el:')&&!CHAT_VOICES.some(v=>v.id===chatVoice)?String(chatVoice).slice(3):'';
+  const customHtml='<div style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--ln)">'+
+    '<div style="font-size:10px;color:var(--mt);letter-spacing:.08em;text-transform:uppercase;margin-bottom:6px">Свой ElevenLabs Voice ID</div>'+
+    '<div style="display:flex;gap:6px;align-items:center">'+
+      '<input type="text" id="cvElId" placeholder="например auq43ws1oslv0tO4BDa7" value="'+esc(customVal)+'" style="flex:1;font-size:13px;padding:8px 10px">'+
+      '<button type="button" id="cvElPlay" style="width:40px;flex:none;padding:8px 0" title="Послушать">▶</button>'+
+      '<button type="button" id="cvElSave" class="pri" style="flex:none;padding:8px 10px;font-size:11px">ОК</button>'+
+    '</div></div>';
+  const {sheet,close}=openModal('<h3>ГОЛОС ОТВЕТА</h3><div style="max-height:58vh;overflow-y:auto;padding-right:2px">'+listHtml+customHtml+'</div><button class="full" id="cvClose" style="margin-top:10px">Закрыть</button>');
+  const saveVoice=vid=>{
     chatVoice=vid;
     try{localStorage.setItem('astrosand-tts-voice',vid)}catch(e){}
     if(!DEMO_ENTRY&&!TEST_MODE){
@@ -4425,11 +4462,24 @@ function openChatVoiceModal(){
     }
     toast('Голос: '+chatVoiceLabel(vid));
     close();refresh();
-  });
+  };
+  sheet.querySelector('#cvClose').onclick=close;
+  sheet.querySelectorAll('[data-vsel]').forEach(b=>b.onclick=()=>saveVoice(b.dataset.vsel));
   sheet.querySelectorAll('[data-vplay]').forEach(b=>b.onclick=()=>{
     primeChatAudio();
-    void speakChatText('Привет! Так звучит мой голос в ASTROSAND.',-1,b.dataset.vplay);
+    void speakChatText(sampleTxt,-1,b.dataset.vplay);
   });
+  sheet.querySelector('#cvElPlay').onclick=()=>{
+    const raw=sheet.querySelector('#cvElId').value.trim();
+    if(!/^[A-Za-z0-9_-]{8,40}$/.test(raw)){toast('Вставь корректный ElevenLabs Voice ID');return}
+    primeChatAudio();
+    void speakChatText(sampleTxt,-1,'el:'+raw);
+  };
+  sheet.querySelector('#cvElSave').onclick=()=>{
+    const raw=sheet.querySelector('#cvElId').value.trim();
+    if(!/^[A-Za-z0-9_-]{8,40}$/.test(raw)){toast('Вставь корректный ElevenLabs Voice ID');return}
+    saveVoice('el:'+raw);
+  };
 }
 function openChatMenu(){
   const {sheet,close}=openModal(

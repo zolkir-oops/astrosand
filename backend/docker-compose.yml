@@ -11,8 +11,21 @@ services:
       - ./secrets/.env
     environment:
       - DATA_DIR=/data
+      - PIPER_URL=http://piper-tts:5000
     volumes:
       - astrosand_data:/data
 
+  piper-tts:
+    build: ./piper
+    container_name: astrosand-piper
+    restart: unless-stopped
+    mem_limit: 512m
+    environment:
+      - VOICES_DIR=/voices
+      - PORT=5000
+    volumes:
+      - piper_voices:/voices
+
 volumes:
   astrosand_data:
+  piper_voices:

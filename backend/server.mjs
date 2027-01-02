@@ -51,37 +51,105 @@ const SUMMARY_MODEL = (process.env.SUMMARY_MODEL || 'gemini-2.5-pro').trim();
 const STT_MODEL = (process.env.STT_MODEL || 'whisper-1').trim();
 const TTS_MODEL = (process.env.TTS_MODEL || 'gpt-4o-mini-tts').trim();
 const TTS_VOICE = (process.env.TTS_VOICE || 'ash').trim();
-const TTS_VOICES = [
-  { id: 'ash', label: 'Ash · мужской спокойный' },
-  { id: 'onyx', label: 'Onyx · мужской глубокий' },
-  { id: 'echo', label: 'Echo · мужской мягкий' },
-  { id: 'verse', label: 'Verse · мужской живой' },
-  { id: 'nova', label: 'Nova · женский тёплый' },
-  { id: 'coral', label: 'Coral · женский яркий' },
-  { id: 'sage', label: 'Sage · женский спокойный' },
-  { id: 'shimmer', label: 'Shimmer · женский мягкий' },
-  { id: 'alloy', label: 'Alloy · нейтральный' },
+const PIPER_URL = (process.env.PIPER_URL || '').trim().replace(/\/+$/, '');
+const TTS_PRESETS = [
+  { id: 'piper:ruslan', engine: 'piper', model: 'piper', voice: 'ruslan', group: 'Локально · 0 ₽ (Piper)', label: 'Руслан · мужской (0 ₽)', short: 'Руслан 0₽' },
+  { id: 'piper:dmitri', engine: 'piper', model: 'piper', voice: 'dmitri', group: 'Локально · 0 ₽ (Piper)', label: 'Дмитрий · мужской (0 ₽)', short: 'Дмитрий 0₽' },
+  { id: 'piper:denis', engine: 'piper', model: 'piper', voice: 'denis', group: 'Локально · 0 ₽ (Piper)', label: 'Денис · мужской (0 ₽)', short: 'Денис 0₽' },
+  { id: 'piper:irina', engine: 'piper', model: 'piper', voice: 'irina', group: 'Локально · 0 ₽ (Piper)', label: 'Ирина · женский (0 ₽)', short: 'Ирина 0₽' },
+  { id: 'mai:lev', engine: 'nano', model: 'microsoft/mai-voice-2.1-flash', voice: 'ru-RU-Lev:MAI-Voice-2.1-Flash', group: 'Нативный русский · MAI 2.1 (~0.6 ₽)', label: 'Лев · мужской (RU)', short: 'Лев RU' },
+  { id: 'mai:masha', engine: 'nano', model: 'microsoft/mai-voice-2.1-flash', voice: 'ru-RU-Masha:MAI-Voice-2.1-Flash', group: 'Нативный русский · MAI 2.1 (~0.6 ₽)', label: 'Маша · женский (RU)', short: 'Маша RU' },
+  { id: 'mai:grant', engine: 'nano', model: 'microsoft/mai-voice-2.1-flash', voice: 'ru-RU-Grant:MAI-Voice-2.1-Flash', group: 'Нативный русский · MAI 2.1 (~0.6 ₽)', label: 'Грант · мужской глубокий (RU)', short: 'Грант RU' },
+  { id: 'mai:harper', engine: 'nano', model: 'microsoft/mai-voice-2.1-flash', voice: 'ru-RU-Harper:MAI-Voice-2.1-Flash', group: 'Нативный русский · MAI 2.1 (~0.6 ₽)', label: 'Харпер · женский мягкий (RU)', short: 'Харпер RU' },
+  { id: 'el:Liam', engine: 'nano', model: 'elevenlabs/eleven-v4-turbo', voice: 'Liam', group: 'ElevenLabs v4 Turbo (~1.7 ₽)', label: 'Liam · мужской живой', short: 'Liam EL' },
+  { id: 'el:George', engine: 'nano', model: 'elevenlabs/eleven-v4-turbo', voice: 'George', group: 'ElevenLabs v4 Turbo (~1.7 ₽)', label: 'George · мужской спокойный', short: 'George EL' },
+  { id: 'el:Daniel', engine: 'nano', model: 'elevenlabs/eleven-v4-turbo', voice: 'Daniel', group: 'ElevenLabs v4 Turbo (~1.7 ₽)', label: 'Daniel · мужской уверенный', short: 'Daniel EL' },
+  { id: 'el:Brian', engine: 'nano', model: 'elevenlabs/eleven-v4-turbo', voice: 'Brian', group: 'ElevenLabs v4 Turbo (~1.7 ₽)', label: 'Brian · мужской тёплый', short: 'Brian EL' },
+  { id: 'el:Aria', engine: 'nano', model: 'elevenlabs/eleven-v4-turbo', voice: 'Aria', group: 'ElevenLabs v4 Turbo (~1.7 ₽)', label: 'Aria · женский выразительный', short: 'Aria EL' },
+  { id: 'el:Sarah', engine: 'nano', model: 'elevenlabs/eleven-v4-turbo', voice: 'Sarah', group: 'ElevenLabs v4 Turbo (~1.7 ₽)', label: 'Sarah · женский мягкий', short: 'Sarah EL' },
+  { id: 'el:Charlotte', engine: 'nano', model: 'elevenlabs/eleven-v4-turbo', voice: 'Charlotte', group: 'ElevenLabs v4 Turbo (~1.7 ₽)', label: 'Charlotte · женский спокойный', short: 'Charlotte EL' },
+  { id: 'gem:Charon', engine: 'nano', model: 'gemini-2.5-flash-preview-tts', voice: 'Charon', group: 'Gemini 2.5 Flash (~1.3 ₽)', label: 'Charon · мужской спокойный', short: 'Charon Gem' },
+  { id: 'gem:Puck', engine: 'nano', model: 'gemini-2.5-flash-preview-tts', voice: 'Puck', group: 'Gemini 2.5 Flash (~1.3 ₽)', label: 'Puck · мужской живой', short: 'Puck Gem' },
+  { id: 'gem:Fenrir', engine: 'nano', model: 'gemini-2.5-flash-preview-tts', voice: 'Fenrir', group: 'Gemini 2.5 Flash (~1.3 ₽)', label: 'Fenrir · мужской глубокий', short: 'Fenrir Gem' },
+  { id: 'gem:Aoede', engine: 'nano', model: 'gemini-2.5-flash-preview-tts', voice: 'Aoede', group: 'Gemini 2.5 Flash (~1.3 ₽)', label: 'Aoede · женский тёплый', short: 'Aoede Gem' },
+  { id: 'gem:Kore', engine: 'nano', model: 'gemini-2.5-flash-preview-tts', voice: 'Kore', group: 'Gemini 2.5 Flash (~1.3 ₽)', label: 'Kore · женский уверенный', short: 'Kore Gem' },
+  { id: 'mm:Casual_Guy', engine: 'nano', model: 'Minimax-Speech-2.8-Turbo', voice: 'Casual_Guy', group: 'MiniMax Speech 2.8 (~1.5 ₽)', label: 'Casual Guy · разговорный', short: 'Casual MM' },
+  { id: 'mm:Deep_Voice_Man', engine: 'nano', model: 'Minimax-Speech-2.8-Turbo', voice: 'Deep_Voice_Man', group: 'MiniMax Speech 2.8 (~1.5 ₽)', label: 'Deep Voice · баритон', short: 'Deep MM' },
+  { id: 'mm:Calm_Woman', engine: 'nano', model: 'Minimax-Speech-2.8-Turbo', voice: 'Calm_Woman', group: 'MiniMax Speech 2.8 (~1.5 ₽)', label: 'Calm Woman · спокойный', short: 'Calm MM' },
 ];
-function getActiveTtsVoice(store) {
-  const saved = String(store?.meta?.ttsVoice || '').trim().toLowerCase();
-  if (saved && TTS_VOICES.some((v) => v.id === saved)) return saved;
-  return TTS_VOICES.some((v) => v.id === TTS_VOICE) ? TTS_VOICE : 'ash';
+const LEGACY_OPENAI_VOICES = new Set(['alloy', 'ash', 'ballad', 'coral', 'echo', 'fable', 'nova', 'onyx', 'sage', 'shimmer', 'verse']);
+const CUSTOM_EL_RE = /^el:([A-Za-z0-9_-]{8,40})$/;
+
+function resolveTtsSpec(rawId) {
+  const raw = String(rawId || '').trim();
+  if (!raw) return null;
+  const preset = TTS_PRESETS.find((p) => p.id.toLowerCase() === raw.toLowerCase());
+  if (preset) return preset;
+  const elMatch = raw.match(CUSTOM_EL_RE);
+  if (elMatch) {
+    return {
+      id: `el:${elMatch[1]}`,
+      engine: 'nano',
+      model: 'elevenlabs/eleven-v4-turbo',
+      voice: elMatch[1],
+      group: 'ElevenLabs v4 Turbo (~1.7 ₽)',
+      label: `ElevenLabs · ${elMatch[1]}`,
+      short: elMatch[1].slice(0, 10),
+    };
+  }
+  const low = raw.toLowerCase();
+  if (LEGACY_OPENAI_VOICES.has(low)) {
+    return {
+      id: low,
+      engine: 'nano',
+      model: TTS_MODEL,
+      voice: low,
+      group: 'OpenAI (старый)',
+      label: `${low[0].toUpperCase()}${low.slice(1)} (старый)`,
+      short: low,
+    };
+  }
+  return null;
 }
+
+function isValidVoiceId(raw) {
+  return Boolean(resolveTtsSpec(raw));
+}
+
+function getActiveTtsVoice(store) {
+  const saved = resolveTtsSpec(store?.meta?.ttsVoice);
+  if (saved) return saved.id;
+  if (PIPER_URL) return 'piper:ruslan';
+  const envSpec = resolveTtsSpec(TTS_VOICE);
+  if (envSpec) return envSpec.id;
+  return 'mai:lev';
+}
+
+const TG_VOICE_QUICK_IDS = [
+  'piper:ruslan', 'piper:dmitri',
+  'piper:denis', 'piper:irina',
+  'mai:lev', 'mai:masha',
+  'el:Liam', 'el:Aria',
+  'gem:Charon', 'gem:Aoede',
+];
+
 function buildTgVoiceMenu(store) {
   const curVoice = getActiveTtsVoice(store);
   const auto = Boolean(store?.meta?.voiceAuto);
-  const curLabel = TTS_VOICES.find((v) => v.id === curVoice)?.label || curVoice;
+  const curSpec = resolveTtsSpec(curVoice);
+  const curLabel = curSpec?.label || curVoice;
   const kb = [
     [{ text: auto ? '🔊 Автоозвучка текста: ВКЛ' : '🔇 Автоозвучка текста: ВЫКЛ', callback_data: 'voice_auto:toggle' }],
   ];
-  for (let i = 0; i < TTS_VOICES.length; i += 3) {
-    kb.push(TTS_VOICES.slice(i, i + 3).map((v) => ({
-      text: `${v.id === curVoice ? '✓ ' : ''}${v.id[0].toUpperCase()}${v.id.slice(1)}`,
+  const quick = TG_VOICE_QUICK_IDS.map((id) => resolveTtsSpec(id)).filter(Boolean);
+  for (let i = 0; i < quick.length; i += 2) {
+    kb.push(quick.slice(i, i + 2).map((v) => ({
+      text: `${v.id === curVoice ? '✓ ' : ''}${v.short}`,
       callback_data: `voice_set:${v.id}`,
     })));
   }
   return {
-    text: `Голос ответа: ${curLabel}\nАвтоозвучка на текст: ${auto ? 'включена' : 'выключена'}\n(На голосовые я всегда отвечаю голосом.)`,
+    text: `Голос ответа: ${curLabel}\nАвтоозвучка на текст: ${auto ? 'включена' : 'выключена'}\n(На голосовые я всегда отвечаю голосом.)\n\nМожно также отправить /voice el:<VOICE_ID> для любого голоса ElevenLabs.`,
     reply_markup: { inline_keyboard: kb },
   };
 }
@@ -568,15 +636,54 @@ async function transcribeAudio(buf, filename = 'voice.ogg', mime = 'audio/ogg') 
   throw lastErr;
 }
 
-async function synthesizeSpeech(text, format = 'mp3', voice = TTS_VOICE) {
-  if (!NANOGPT_API_KEY) throw new Error('NANOGPT_API_KEY is not configured');
+function sniffAudioMime(buf) {
+  if (Buffer.isBuffer(buf) && buf.length >= 4) {
+    if (buf.subarray(0, 4).toString('ascii') === 'OggS') return { mime: 'audio/ogg', ext: 'ogg' };
+    if (buf.subarray(0, 4).toString('ascii') === 'RIFF') return { mime: 'audio/wav', ext: 'wav' };
+  }
+  return { mime: 'audio/mpeg', ext: 'mp3' };
+}
+
+async function synthesizeSpeech(text, format = 'mp3', voiceId = '') {
   const input = cleanTextForTts(text);
   if (!input) throw new Error('Пустой текст для озвучки');
-  const fmt = format === 'opus' ? 'opus' : 'mp3';
+  const spec = resolveTtsSpec(voiceId) || resolveTtsSpec(PIPER_URL ? 'piper:ruslan' : 'mai:lev');
+
+  if (spec.engine === 'piper') {
+    if (!PIPER_URL) throw new Error('Локальный Piper не запущен (PIPER_URL не задан)');
+    const fmt = format === 'opus' ? 'opus' : 'mp3';
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(new Error('Piper TTS timeout')), 60000);
+    try {
+      const res = await fetch(`${PIPER_URL}/tts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: input, voice: spec.voice, format: fmt }),
+        signal: ctrl.signal,
+      });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        throw new Error(`Piper ${res.status}: ${errText.slice(0, 220)}`);
+      }
+      return Buffer.from(await res.arrayBuffer());
+    } catch (e) {
+      if (e?.name === 'AbortError' || /timeout/i.test(String(e?.message || ''))) {
+        throw new Error('Piper TTS timeout');
+      }
+      throw e;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  if (!NANOGPT_API_KEY) throw new Error('NANOGPT_API_KEY is not configured');
+  let fmt = 'mp3';
+  if (spec.model === 'gemini-2.5-flash-preview-tts') fmt = 'wav';
+  else if (spec.model === TTS_MODEL && format === 'opus') fmt = 'opus';
   const bodyBuf = Buffer.from(JSON.stringify({
-    model: TTS_MODEL,
+    model: spec.model,
     input,
-    voice: String(voice || TTS_VOICE).trim() || TTS_VOICE,
+    voice: spec.voice,
     response_format: fmt,
   }), 'utf8');
   const res = await nanoRequest('/audio/speech', {
@@ -1221,6 +1328,38 @@ async function tgSendVoice(chatId, oggBuf, caption) {
   return res.json();
 }
 
+async function tgSendAudio(chatId, buf, filename = 'reply.mp3', mime = 'audio/mpeg', caption) {
+  if (!TELEGRAM_BOT_TOKEN) return null;
+  const boundary = '----AstrosandAudio' + crypto.randomBytes(8).toString('hex');
+  const parts = [
+    `--${boundary}\r\nContent-Disposition: form-data; name="chat_id"\r\n\r\n${chatId}\r\n`,
+    caption ? `--${boundary}\r\nContent-Disposition: form-data; name="caption"\r\n\r\n${caption}\r\n` : '',
+    `--${boundary}\r\nContent-Disposition: form-data; name="audio"; filename="${filename}"\r\nContent-Type: ${mime}\r\n\r\n`,
+  ];
+  const bodyBuf = Buffer.concat([
+    Buffer.from(parts.join(''), 'utf8'),
+    buf,
+    Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8'),
+  ]);
+  const headers = { 'Content-Type': `multipart/form-data; boundary=${boundary}` };
+  if (TELEGRAM_PROXY) {
+    const resp = await tgRawViaHttpProxy(TELEGRAM_PROXY, 'POST', `/bot${TELEGRAM_BOT_TOKEN}/sendAudio`, headers, bodyBuf);
+    return JSON.parse(resp.toString('utf8'));
+  }
+  const res = await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendAudio`, {
+    method: 'POST',
+    headers,
+    body: bodyBuf,
+  });
+  return res.json();
+}
+
+async function tgSendSpeech(chatId, audioBuf, caption) {
+  const info = sniffAudioMime(audioBuf);
+  if (info.ext === 'ogg') return tgSendVoice(chatId, audioBuf, caption);
+  return tgSendAudio(chatId, audioBuf, `reply.${info.ext}`, info.mime, caption);
+}
+
 async function tgDownloadFile(filePath) {
   if (!TELEGRAM_BOT_TOKEN) throw new Error('bot disabled');
   if (TELEGRAM_PROXY) {
@@ -1539,8 +1678,8 @@ async function handleTelegramUpdate(update) {
         await tgCall('answerCallbackQuery', { callback_query_id: cq.id, text: 'Доступно только владельцу' });
         return;
       }
-      const vid = data.slice(10).trim().toLowerCase();
-      const found = TTS_VOICES.find((v) => v.id === vid);
+      const vid = data.slice(10).trim();
+      const found = resolveTtsSpec(vid);
       if (!found) {
         await tgCall('answerCallbackQuery', { callback_query_id: cq.id, text: 'Неизвестный голос' });
         return;
@@ -1564,8 +1703,8 @@ async function handleTelegramUpdate(update) {
       await tgCall('answerCallbackQuery', { callback_query_id: cq.id, text: 'Озвучиваю…' });
       try {
         if (chatId) await tgCall('sendChatAction', { chat_id: chatId, action: 'record_voice' }).catch(() => {});
-        const ogg = await synthesizeSpeech(txt, 'opus', getActiveTtsVoice(stCheck));
-        if (chatId) await tgSendVoice(chatId, ogg);
+        const audio = await synthesizeSpeech(txt, 'opus', getActiveTtsVoice(stCheck));
+        if (chatId) await tgSendSpeech(chatId, audio);
       } catch (e) {
         if (chatId) await tgCall('sendMessage', { chat_id: chatId, text: `Не вышло озвучить: ${e.message}` });
       }
@@ -1747,8 +1886,8 @@ async function handleTelegramUpdate(update) {
       });
       try {
         await tgCall('sendChatAction', { chat_id: chatId, action: 'record_voice' }).catch(() => {});
-        const ogg = await synthesizeSpeech(r.reply, 'opus', getActiveTtsVoice(st0));
-        await tgSendVoice(chatId, ogg);
+        const audio = await synthesizeSpeech(r.reply, 'opus', getActiveTtsVoice(st0));
+        await tgSendSpeech(chatId, audio);
       } catch (ttsErr) {
         console.warn('[tg] voice reply err:', ttsErr.message);
       }
@@ -1869,9 +2008,9 @@ async function handleTelegramUpdate(update) {
       await tgCall('sendMessage', { chat_id: chatId, text: 'Настройка голоса доступна только владельцу.' });
       return;
     }
-    const arg = text.slice(6).trim().toLowerCase();
+    const arg = text.slice(6).trim();
     if (arg) {
-      const hit = TTS_VOICES.find((v) => v.id === arg);
+      const hit = resolveTtsSpec(arg);
       if (hit) {
         if (!st0.meta || typeof st0.meta !== 'object') st0.meta = {};
         st0.meta.ttsVoice = hit.id;
@@ -2021,8 +2160,8 @@ async function handleTelegramUpdate(update) {
   if (role === 'owner' && st0.meta?.voiceAuto) {
     try {
       await tgCall('sendChatAction', { chat_id: chatId, action: 'record_voice' }).catch(() => {});
-      const ogg = await synthesizeSpeech(r.reply, 'opus', getActiveTtsVoice(st0));
-      await tgSendVoice(chatId, ogg);
+      const audio = await synthesizeSpeech(r.reply, 'opus', getActiveTtsVoice(st0));
+      await tgSendSpeech(chatId, audio);
     } catch (ttsErr) {
       console.warn('[tg] auto-tts err:', ttsErr.message);
     }
@@ -2312,7 +2451,8 @@ const server = http.createServer(async (req, res) => {
           activeTopic: curStore.meta?.chatTopic || 'auto',
           topics: (memory.TOPICS || []).map(({ id, label }) => ({ id, label })),
           ttsVoice: getActiveTtsVoice(curStore),
-          ttsVoices: TTS_VOICES,
+          piperEnabled: Boolean(PIPER_URL),
+          ttsVoices: TTS_PRESETS.map(({ id, label, group }) => ({ id, label, group })),
           messages: memory.getChatHistory(60, 14),
           todayDigest: memory.readDailyArchive(todayK()),
           pending: companion.getLatestPending(),
@@ -2320,9 +2460,9 @@ const server = http.createServer(async (req, res) => {
       }
       if (urlPath === '/api/chat/voice' && req.method === 'POST') {
         const body = JSON.parse((await readBody(req)) || '{}');
-        const rawVoice = String(body.voice || '').trim().toLowerCase();
-        const found = TTS_VOICES.find((v) => v.id === rawVoice);
-        if (!found) return sendJson(res, 400, { ok: false, error: 'invalid voice' });
+        const rawVoice = String(body.voice || '').trim();
+        const found = resolveTtsSpec(rawVoice);
+        if (!found || !isValidVoiceId(rawVoice)) return sendJson(res, 400, { ok: false, error: 'invalid voice' });
         const curStore = loadStore();
         if (!curStore.meta || typeof curStore.meta !== 'object') curStore.meta = {};
         curStore.meta.ttsVoice = found.id;
@@ -2407,8 +2547,9 @@ const server = http.createServer(async (req, res) => {
         const fmt = body.format === 'opus' ? 'opus' : 'mp3';
         const voice = body.voice || getActiveTtsVoice(loadStore());
         const audio = await synthesizeSpeech(body.text, fmt, voice);
+        const sniff = sniffAudioMime(audio);
         res.writeHead(200, {
-          'Content-Type': fmt === 'opus' ? 'audio/ogg' : 'audio/mpeg',
+          'Content-Type': sniff.mime,
           'Content-Length': audio.length,
           'Cache-Control': 'no-store',
         });
